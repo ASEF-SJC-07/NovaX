@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# Keep only the newest build for each ref; every successful main build is published.
+concurrency:
+  group: novax-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
