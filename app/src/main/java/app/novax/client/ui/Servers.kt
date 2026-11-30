@@ -83,7 +83,17 @@ fun ServersScreen() {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.servers), color = TextHi, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = {
-                if (!testing) scope.launch { testing = true; Store.pings.value = emptyMap(); Store.pingAll(); testing = false }
+                if (!testing) scope.launch {
+                    testing = true
+                    try {
+                        Store.pings.value = emptyMap()
+                        Store.pingAll()
+                    } catch (_: Exception) {
+                        toast("Server test failed. Check your connection and try again.")
+                    } finally {
+                        testing = false
+                    }
+                }
             }) {
                 if (testing) CircularProgressIndicator(Modifier.size(22.dp), color = Cyan, strokeWidth = 2.dp)
                 else Icon(Icons.Rounded.Speed, stringResource(R.string.test_all), tint = Cyan)
