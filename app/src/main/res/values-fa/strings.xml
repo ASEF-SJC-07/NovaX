@@ -120,7 +120,9 @@
     <string name="bridge_chain_desc">کلودفلر از داخل پل وصل میشه. برای وقتی که آی‌پی‌های کلودفلر بسته‌ست، ولی کل دیتا از هر دو کانفیگ رد میشه.</string>
     <string name="bridge_fallback">سوییچ خودکار به پل</string>
     <string name="bridge_light_preset">اعمال حالت کمک سبک</string>
-    <string name="traffic_stats_note">آمار از شمارندهٔ واقعی شبکهٔ اندروید برای UID برنامه خوانده می‌شود؛ سربار پروتکل و ترافیک کنترلی هم حساب می‌شود و معادل حجم خالص دادهٔ داخل تونل نیست.</string>
+    <string name="traffic_stats_note">شمارندهٔ زندهٔ بایت‌های هر خروجی از هستهٔ Xray؛ سربار پروتکل هم حساب می‌شود و حجم خالص دادهٔ برنامه نیست.</string>
+    <string name="cloudflare_outbound">خروجی کلودفلر</string>
+    <string name="bridge_outbound">خروجی کانفیگ کمکی</string>
     <string name="bridge_fallback_desc">هر ۲۰ ثانیه سلامت کلودفلر چک میشه</string>
     <string name="bridge_dns">DNS از طریق پل</string>
     <string name="bridge_udp">UDP از طریق پل</string>
