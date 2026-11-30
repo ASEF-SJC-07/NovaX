@@ -17,8 +17,12 @@
     <string name="add_subscription">افزودن سابسکریپشن</string>
     <string name="test_all">تست همه</string>
     <string name="update_all">به‌روزرسانی همه سابسکریپشن‌ها</string>
+    <string name="update_subscription">به‌روزرسانی سابسکریپشن</string>
+    <string name="update_all_done">همهٔ سابسکریپشن‌ها بررسی شدند</string>
+    <string name="local_config_group">کانفیگ</string>
+    <string name="no_subscription_nodes">هنوز سروری برای این سابسکریپشن دریافت نشده است.</string>
     <string name="empty_title">اینجا هنوز خالیه</string>
-    <string name="empty_hint">لینک vless:// vmess:// trojan:// ss:// یا آدرس سابسکریپشن یا کانفیگ JSON کامل Xray رو بچسبون.</string>
+    <string name="empty_hint">لینک vless:// vmess:// trojan:// ss:// یا آدرس سابسکریپشن یا کانفیگ JSON کامل Xray یا فایل YAML کلش رو وارد کن.</string>
     <string name="subscriptions">سابسکریپشن‌ها</string>
     <string name="sub_name">نام (اختیاری)</string>
     <string name="sub_url">آدرس سابسکریپشن</string>
