@@ -165,11 +165,13 @@ object ConfigBuilder {
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
             root.put("inbounds", JSONArray().put(tun))
         }
-        root.put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
-            .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
+        val policy = JSONObject()
+            .put("levels", JSONObject().put("8", JSONObject()
+                .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1)))
             .put("system", JSONObject()
                 .put("statsOutboundUplink", true)
                 .put("statsOutboundDownlink", true))
+        root.put("policy", policy)
         return root.toString()
     }
 
