@@ -17,8 +17,12 @@
     <string name="add_subscription">Add subscription</string>
     <string name="test_all">Test all</string>
     <string name="update_all">Update all subscriptions</string>
+    <string name="update_subscription">Update subscription</string>
+    <string name="update_all_done">All subscriptions checked</string>
+    <string name="local_config_group">Config</string>
+    <string name="no_subscription_nodes">No servers have been loaded for this subscription yet.</string>
     <string name="empty_title">Nothing here yet</string>
-    <string name="empty_hint">Paste a vless:// vmess:// trojan:// ss:// link, a subscription URL, or a full Xray JSON config.</string>
+    <string name="empty_hint">Paste a vless:// vmess:// trojan:// ss:// link, a subscription URL, a full Xray JSON config, or a Clash YAML file.</string>
     <string name="subscriptions">Subscriptions</string>
     <string name="sub_name">Name (optional)</string>
     <string name="sub_url">Subscription URL</string>
