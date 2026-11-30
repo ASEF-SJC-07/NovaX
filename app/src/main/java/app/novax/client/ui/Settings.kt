@@ -1,8 +1,6 @@
 package app.novax.client.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.text.style.TextOverflow
 import app.novax.client.core.LinkParser
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,7 +44,6 @@ private val LOG_LEVELS = listOf("none", "error", "warning", "info", "debug")
 @Composable
 fun SettingsScreen(onPickApps: () -> Unit) {
     val st by Store.settings.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     fun upd(f: (AppSettings) -> AppSettings) = Store.updateSettings(f)
 
     Column(
@@ -57,15 +53,6 @@ fun SettingsScreen(onPickApps: () -> Unit) {
         Text(stringResource(R.string.settings), color = TextHi, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
 
         BridgeSection(st, ::upd)
-
-        SectionCard(R.string.cloudflare_warp_title, Icons.Rounded.CloudQueue) {
-            Text(stringResource(R.string.cloudflare_warp_desc), color = TextLo, fontSize = 12.sp)
-            NovaChip(stringResource(R.string.cloudflare_warp_open), true) {
-                val launch = context.packageManager.getLaunchIntentForPackage("com.cloudflare.onedotonedotonedotone")
-                val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.cloudflare.onedotonedotonedotone"))
-                context.startActivity(intent)
-            }
-        }
 
         SectionCard(R.string.sec_cf, Icons.Rounded.Cloud) {
             SwitchRow(stringResource(R.string.fragment), stringResource(R.string.fragment_desc), st.fragment) { v -> upd { it.copy(fragment = v) } }
