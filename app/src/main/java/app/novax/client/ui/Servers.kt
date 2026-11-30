@@ -87,14 +87,13 @@ fun ServersScreen() {
         if (busyAll) return
         scope.launch {
             busyAll = true
+            var failed = 0
             try {
                 subs.forEach { sub ->
                     busySub = sub.id
-                    Store.refreshSub(sub)
+                    try { Store.refreshSub(sub) } catch (_: Exception) { failed++ }
                 }
-                toast(ctx.getString(R.string.update_all_done))
-            } catch (_: Exception) {
-                toast(ctx.getString(R.string.update_failed))
+                toast(ctx.getString(if (failed == 0) R.string.update_all_done else R.string.update_failed))
             } finally {
                 busySub = null
                 busyAll = false
