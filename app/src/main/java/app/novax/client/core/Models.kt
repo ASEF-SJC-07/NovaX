@@ -15,7 +15,7 @@ data class Profile(
 data class Subscription(val id: String, val name: String, val url: String)
 
 data class AppSettings(
-    val fragment: Boolean = true,
+    val fragment: Boolean = false,
     val fragPackets: String = "tlshello",
     val fragLength: String = "10-20",
     val fragInterval: String = "10-20",
@@ -34,7 +34,7 @@ data class AppSettings(
     // ---- bridge (dual-config) ----
     val bridgeOn: Boolean = false,
     val bridgeLink: String = "",       // share link / profile link of the good, non-Cloudflare config
-    val bridgeMode: Int = 0,           // 0 split (CF carries the data), 1 chain (CF dialed through bridge)
+    val bridgeMode: Int = 0,           // 0 split, 1 chain, 2 balanced (best-ping outbound)
     val bridgeDns: Boolean = true,     // DNS lookups go through the bridge
     val bridgeUdp: Boolean = false,     // non-QUIC UDP (calls, games) through the bridge
     val bridgeFallback: Boolean = false,// if Cloudflare dies, traffic moves to the bridge automatically
