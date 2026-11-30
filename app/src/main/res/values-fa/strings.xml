@@ -27,6 +27,9 @@
     <string name="delete">حذف</string>
     <string name="copy_link">کپی لینک</string>
     <string name="settings">تنظیمات</string>
+    <string name="cloudflare_warp_title">کلودفلر WARP (برنامهٔ جداگانه)</string>
+    <string name="cloudflare_warp_desc">WARP سرویس رایگان کلودفلر است، اما در برنامهٔ رسمی خودش اجرا می‌شود و با Workers نمی‌توان آن را به‌عنوان سرور NovaX جاسازی کرد.</string>
+    <string name="cloudflare_warp_open">باز کردن یا نصب Cloudflare WARP</string>
     <string name="sec_cf">کلودفلر و ضدفیلتر</string>
     <string name="fragment">فرگمنت TLS</string>
     <string name="fragment_desc">TLS hello رو تکه‌تکه می‌کنه تا فیلتر SNI رد بشه</string>
