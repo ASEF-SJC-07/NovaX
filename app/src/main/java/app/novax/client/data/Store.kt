@@ -34,6 +34,7 @@ object Store {
     val speed = MutableStateFlow(0L to 0L)       // up, down  (bytes/s)
     val connectedSince = MutableStateFlow(0L)
     val total = MutableStateFlow(0L to 0L)       // up, down  (bytes since connect)
+    val outboundTraffic = MutableStateFlow<Map<String, Pair<Long, Long>>>(emptyMap()) // cumulative Xray bytes by outbound tag
 
     /** Lower is better; untested after tested, failed last. */
     private fun pingKey(ms: Long?): Long = when { ms == null -> Long.MAX_VALUE - 1; ms < 0 -> Long.MAX_VALUE; else -> ms }
