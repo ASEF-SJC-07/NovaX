@@ -79,12 +79,16 @@ object CoreBridge {
     }
 
     /** Real delay through the core (ms), or -1. Uses Libv2ray.measureOutboundDelay when the AAR has it. */
-    fun measureDelay(config: String, url: String): Long = try {
-        val cls = Class.forName("libv2ray.Libv2ray")
-        val m = cls.methods.firstOrNull { it.name == "measureOutboundDelay" } ?: return -2
-        val r = if (m.parameterTypes.size >= 2) m.invoke(null, config, url) else m.invoke(null, config)
-        (r as? Number)?.toLong()?.takeIf { it > 0 } ?: -1
-    } catch (_: Throwable) { -1 }
+    fun measureDelay(config: String, url: String): Long {
+        return try {
+            val cls = Class.forName("libv2ray.Libv2ray")
+            val m = cls.methods.firstOrNull { it.name == "measureOutboundDelay" } ?: return -2
+            val r = if (m.parameterTypes.size >= 2) m.invoke(null, config, url) else m.invoke(null, config)
+            (r as? Number)?.toLong()?.takeIf { it > 0 } ?: -1
+        } catch (_: Throwable) {
+            -1
+        }
+    }
 
     fun hasRealDelay(): Boolean = try {
         Class.forName("libv2ray.Libv2ray").methods.any { it.name == "measureOutboundDelay" }
