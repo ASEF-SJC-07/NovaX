@@ -141,6 +141,7 @@ object ConfigBuilder {
 
         val root = JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
+            .put("stats", JSONObject())
             .put("dns", dns)
             .put("outbounds", outbounds)
             .put("routing", routing)
@@ -166,6 +167,9 @@ object ConfigBuilder {
         }
         root.put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
             .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
+            .put("system", JSONObject()
+                .put("statsOutboundUplink", true)
+                .put("statsOutboundDownlink", true))
         return root.toString()
     }
 
