@@ -105,14 +105,6 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            StatCard(Modifier.weight(1f), Icons.Rounded.ArrowDownward, R.string.download, fmtBytes(total.second), Cyan)
-            StatCard(Modifier.weight(1f), Icons.Rounded.ArrowUpward, R.string.upload, fmtBytes(total.first), Violet)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(stringResource(R.string.total_since_connect, fmtBytes(total.first + total.second)), color = TextLo, fontSize = 12.sp)
-        Text(stringResource(R.string.traffic_stats_note), color = TextLo, fontSize = 10.sp, textAlign = TextAlign.Center)
         if (st.bridgeOn && st.bridgeLink.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
             GlassCard(Modifier.fillMaxWidth()) {
@@ -144,6 +136,15 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
                 }
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            StatCard(Modifier.weight(1f), Icons.Rounded.ArrowDownward, R.string.download, fmtBytes(total.second), Cyan)
+            StatCard(Modifier.weight(1f), Icons.Rounded.ArrowUpward, R.string.upload, fmtBytes(total.first), Violet)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.total_since_connect, fmtBytes(total.first + total.second)), color = TextLo, fontSize = 12.sp)
+        Text(stringResource(R.string.traffic_stats_note), color = TextLo, fontSize = 10.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
     }
 }
