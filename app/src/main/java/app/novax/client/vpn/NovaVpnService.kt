@@ -132,12 +132,12 @@ class NovaVpnService : VpnService() {
 
                 val proxyDelta = delta["proxy"] ?: (0L to 0L)
                 val bridgeDelta = delta["bridge"] ?: (0L to 0L)
-                // In chain mode both counters observe the same proxied flow at different layers.
-                // Count proxy once in the session total to avoid double-counting.
-                val up = if (bridgeEnabled && bridgeMode == 1) proxyDelta.first
-                    else proxyDelta.first + bridgeDelta.first
-                val down = if (bridgeEnabled && bridgeMode == 1) proxyDelta.second
-                    else proxyDelta.second + bridgeDelta.second
+                val directDelta = delta["direct"] ?: (0L to 0L)
+                // In chain mode bridge is the transport layer for proxy, so do not count it twice.
+                val up = proxyDelta.first + directDelta.first +
+                    if (bridgeEnabled && bridgeMode != 1) bridgeDelta.first else 0L
+                val down = proxyDelta.second + directDelta.second +
+                    if (bridgeEnabled && bridgeMode != 1) bridgeDelta.second else 0L
 
                 Store.speed.value = up to down
                 val previous = Store.total.value
