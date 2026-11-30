@@ -98,7 +98,7 @@ object ConfigBuilder {
 
         // In split mode with fallback, normal traffic goes through a balancer: Cloudflare first,
         // the bridge only if Cloudflare stops answering.
-        val useBalancer = bridge && s.bridgeMode == 0 && s.bridgeFallback
+        val useBalancer = bridge && ((s.bridgeMode == 0 && s.bridgeFallback) || s.bridgeMode == 2)
         fun JSONArray.toMain(block: JSONObject.() -> Unit) {
             put(if (useBalancer) balRule("main", block) else rule(proxyTag, block))
         }
@@ -134,8 +134,8 @@ object ConfigBuilder {
         if (useBalancer) {
             routing.put("balancers", JSONArray().put(JSONObject()
                 .put("tag", "main")
-                .put("selector", arr(proxyTag))
-                .put("fallbackTag", "bridge")
+                .put("selector", if (s.bridgeMode == 2) arr(proxyTag, "bridge") else arr(proxyTag))
+                .apply { if (s.bridgeMode == 0) put("fallbackTag", "bridge") }
                 .put("strategy", JSONObject().put("type", "leastPing"))))
         }
 
@@ -148,7 +148,7 @@ object ConfigBuilder {
 
         if (useBalancer) {
             root.put("observatory", JSONObject()
-                .put("subjectSelector", arr(proxyTag))
+                .put("subjectSelector", if (s.bridgeMode == 2) arr(proxyTag, "bridge") else arr(proxyTag))
                 .put("probeUrl", s.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" })
                 .put("probeInterval", "20s")
                 .put("enableConcurrency", true))
