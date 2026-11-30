@@ -144,6 +144,9 @@ private fun BridgeSection(st: AppSettings, upd: ((AppSettings) -> AppSettings) -
         SwitchRow(stringResource(R.string.bridge_on), null, st.bridgeOn) { v -> upd { it.copy(bridgeOn = v) } }
         AnimatedVisibility(st.bridgeOn) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NovaChip(stringResource(R.string.bridge_light_preset), st.bridgeMode == 0 && !st.bridgeUdp && !st.bridgeFallback) {
+                    upd { it.copy(bridgeMode = 0, bridgeDns = true, bridgeUdp = false, bridgeFallback = false) }
+                }
                 val current = profiles.firstOrNull { it.link == st.bridgeLink.trim() }?.name
                     ?: LinkParser.parseAny(st.bridgeLink).firstOrNull()?.name
                 Text(
