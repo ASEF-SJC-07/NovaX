@@ -12,7 +12,10 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.1.0"
+        versionName = System.getenv("GITHUB_REF_NAME")
+            ?.takeIf { it.startsWith("v") }
+            ?.removePrefix("v")
+            ?: "1.1.0-build.${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
     }
 
     splits {
