@@ -27,6 +27,9 @@
     <string name="delete">Delete</string>
     <string name="copy_link">Copy link</string>
     <string name="settings">Settings</string>
+    <string name="cloudflare_warp_title">Cloudflare WARP (separate app)</string>
+    <string name="cloudflare_warp_desc">WARP is Cloudflare's free service, but it runs in its official app and cannot be embedded as a NovaX server using Workers.</string>
+    <string name="cloudflare_warp_open">Open or install Cloudflare WARP</string>
     <string name="sec_cf">Cloudflare and anti-filter</string>
     <string name="fragment">TLS fragment</string>
     <string name="fragment_desc">Splits the TLS hello to get past SNI filtering</string>
