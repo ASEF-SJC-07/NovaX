@@ -27,9 +27,6 @@
     <string name="delete">Delete</string>
     <string name="copy_link">Copy link</string>
     <string name="settings">Settings</string>
-    <string name="cloudflare_warp_title">Cloudflare WARP (separate app)</string>
-    <string name="cloudflare_warp_desc">WARP is a free Cloudflare service, but it runs in its official app and cannot be embedded as a NovaX server using Workers.</string>
-    <string name="cloudflare_warp_open">Open or install Cloudflare WARP</string>
     <string name="sec_cf">Cloudflare and anti-filter</string>
     <string name="fragment">TLS fragment</string>
     <string name="fragment_desc">Splits the TLS hello to get past SNI filtering</string>
@@ -123,7 +120,7 @@
     <string name="bridge_chain_desc">Cloudflare is dialed through the bridge. All traffic uses both configs; this is not lightweight and can increase overhead.</string>
     <string name="bridge_fallback">Auto fallback to bridge</string>
     <string name="bridge_light_preset">Apply light bridge mode</string>
-    <string name="traffic_stats_note">Traffic figures are transport estimates and can include VPN protocol overhead.</string>
+    <string name="traffic_stats_note">Measured from Android per-app network byte counters; includes protocol overhead and control traffic, so it is not pure tunnel payload.</string>
     <string name="bridge_fallback_desc">Health-checks Cloudflare every 20s</string>
     <string name="bridge_dns">DNS through bridge</string>
     <string name="bridge_udp">UDP through bridge</string>
