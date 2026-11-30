@@ -78,6 +78,36 @@ object CoreBridge {
         try { c.javaClass.methods.firstOrNull { it.name == "stopLoop" }?.invoke(c) } catch (_: Throwable) {}
     }
 
+    /**
+     * Reads and resets Xray's per-outbound counters. Values are real byte counters
+     * reported by the running core, keyed by outbound tag (proxy/bridge).
+     */
+    fun queryOutboundTrafficStats(): Map<String, Pair<Long, Long>> {
+        val c = controller ?: return emptyMap()
+        return try {
+            val method = c.javaClass.methods.firstOrNull { it.name == "queryAllOutboundTrafficStats" }
+                ?: return emptyMap()
+            val raw = method.invoke(c) as? String ?: return emptyMap()
+            val result = mutableMapOf<String, Pair<Long, Long>>()
+            raw.split(';').forEach { entry ->
+                val fields = entry.split(',')
+                if (fields.size != 3) return@forEach
+                val tag = fields[0].trim()
+                val value = fields[2].trim().toLongOrNull()?.coerceAtLeast(0) ?: return@forEach
+                if (tag.isBlank()) return@forEach
+                val old = result[tag] ?: (0L to 0L)
+                result[tag] = when (fields[1].trim().lowercase()) {
+                    "uplink" -> (old.first + value) to old.second
+                    "downlink" -> old.first to (old.second + value)
+                    else -> old
+                }
+            }
+            result
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
     /** Real delay through the core (ms), or -1. Uses Libv2ray.measureOutboundDelay when the AAR has it. */
     fun measureDelay(config: String, url: String): Long {
         return try {
