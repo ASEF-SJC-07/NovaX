@@ -116,9 +116,11 @@
     <string name="bridge_mode">Mode</string>
     <string name="bridge_split">Split (recommended)</string>
     <string name="bridge_chain">Chain</string>
-    <string name="bridge_split_desc">Bulk data → Cloudflare. DNS, UDP and chosen domains → bridge. If Cloudflare stops answering, traffic moves to the bridge automatically. Typical bridge share: about 5–15 percent.</string>
-    <string name="bridge_chain_desc">Cloudflare is dialed through the bridge. Helps when Cloudflare IPs are blocked, but every byte passes through both configs.</string>
+    <string name="bridge_split_desc">Main data → Cloudflare. DNS and selected domains → bridge. UDP and automatic full fallback are off by default; enable them only if needed.</string>
+    <string name="bridge_chain_desc">Cloudflare is dialed through the bridge. All traffic uses both configs; this is not lightweight and can increase overhead.</string>
     <string name="bridge_fallback">Auto fallback to bridge</string>
+    <string name="bridge_light_preset">Apply light bridge mode</string>
+    <string name="traffic_stats_note">Traffic figures are transport estimates and can include VPN protocol overhead.</string>
     <string name="bridge_fallback_desc">Health-checks Cloudflare every 20s</string>
     <string name="bridge_dns">DNS through bridge</string>
     <string name="bridge_udp">UDP through bridge</string>
