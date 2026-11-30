@@ -4,11 +4,9 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.os.Process
 import android.system.Os
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -76,10 +74,11 @@ class NovaVpnService : VpnService() {
             CoreBridge.start(cfg, coreFd)
             Store.connectedSince.value = System.currentTimeMillis()
             Store.total.value = 0L to 0L
+            Store.outboundTraffic.value = emptyMap()
             Store.vpn.value = VpnState.Connected
             retries = 0
             val label = if (st.bridgeOn && st.bridgeLink.isNotBlank()) "${profile.name} ⇄ bridge" else profile.name
-            startStats(label, st.notifSpeed)
+            startStats(label, st.notifSpeed, st.bridgeOn && st.bridgeLink.isNotBlank(), st.bridgeMode)
         } catch (e: CancellationException) {
             cleanupCore(); throw e
         } catch (e: Throwable) {
@@ -114,23 +113,36 @@ class NovaVpnService : VpnService() {
         return b.establish()
     }
 
-    private fun startStats(name: String, showSpeed: Boolean) {
+    private fun startStats(name: String, showSpeed: Boolean, bridgeEnabled: Boolean, bridgeMode: Int) {
         statsJob?.cancel()
         statsJob = scope.launch {
-            val uid = Process.myUid()
-            val baseRx = TrafficStats.getUidRxBytes(uid)
-            val baseTx = TrafficStats.getUidTxBytes(uid)
-            var lastRx = baseRx
-            var lastTx = baseTx
+            val totals = mutableMapOf<String, Pair<Long, Long>>()
             val nm = getSystemService(NotificationManager::class.java)
             while (isActive) {
                 delay(1000)
                 if (stopping) break
-                val rx = TrafficStats.getUidRxBytes(uid); val tx = TrafficStats.getUidTxBytes(uid)
-                val up = (tx - lastTx).coerceAtLeast(0); val down = (rx - lastRx).coerceAtLeast(0)
-                lastRx = rx; lastTx = tx
+
+                // Xray's own per-outbound counters; query resets each interval.
+                val delta = CoreBridge.queryOutboundTrafficStats()
+                delta.forEach { (tag, bytes) ->
+                    val old = totals[tag] ?: (0L to 0L)
+                    totals[tag] = (old.first + bytes.first) to (old.second + bytes.second)
+                }
+                Store.outboundTraffic.value = totals.toMap()
+
+                val proxyDelta = delta["proxy"] ?: (0L to 0L)
+                val bridgeDelta = delta["bridge"] ?: (0L to 0L)
+                // In chain mode both counters observe the same proxied flow at different layers.
+                // Count proxy once in the session total to avoid double-counting.
+                val up = if (bridgeEnabled && bridgeMode == 1) proxyDelta.first
+                    else proxyDelta.first + bridgeDelta.first
+                val down = if (bridgeEnabled && bridgeMode == 1) proxyDelta.second
+                    else proxyDelta.second + bridgeDelta.second
+
                 Store.speed.value = up to down
-                Store.total.value = (tx - baseTx).coerceAtLeast(0) to (rx - baseRx).coerceAtLeast(0)
+                val previous = Store.total.value
+                Store.total.value = (previous.first + up) to (previous.second + down)
+
                 if (!stopping && isActive) {
                     val text = if (showSpeed) "$name   ↓ ${fmtBytes(down)}/s   ↑ ${fmtBytes(up)}/s" else name
                     nm.notify(NID, notif(text))
