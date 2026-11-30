@@ -27,9 +27,6 @@
     <string name="delete">حذف</string>
     <string name="copy_link">کپی لینک</string>
     <string name="settings">تنظیمات</string>
-    <string name="cloudflare_warp_title">کلودفلر WARP (برنامهٔ جداگانه)</string>
-    <string name="cloudflare_warp_desc">WARP سرویس رایگان کلودفلر است، اما در برنامهٔ رسمی خودش اجرا می‌شود و با Workers نمی‌توان آن را به‌عنوان سرور NovaX جاسازی کرد.</string>
-    <string name="cloudflare_warp_open">باز کردن یا نصب Cloudflare WARP</string>
     <string name="sec_cf">کلودفلر و ضدفیلتر</string>
     <string name="fragment">فرگمنت TLS</string>
     <string name="fragment_desc">TLS hello رو تکه‌تکه می‌کنه تا فیلتر SNI رد بشه</string>
@@ -123,7 +120,7 @@
     <string name="bridge_chain_desc">کلودفلر از داخل پل وصل میشه. برای وقتی که آی‌پی‌های کلودفلر بسته‌ست، ولی کل دیتا از هر دو کانفیگ رد میشه.</string>
     <string name="bridge_fallback">سوییچ خودکار به پل</string>
     <string name="bridge_light_preset">اعمال حالت کمک سبک</string>
-    <string name="traffic_stats_note">آمار ترافیک تخمینی مسیر شبکه است و ممکن است سربار پروتکل VPN را هم شامل شود.</string>
+    <string name="traffic_stats_note">آمار از شمارندهٔ واقعی شبکهٔ اندروید برای UID برنامه خوانده می‌شود؛ سربار پروتکل و ترافیک کنترلی هم حساب می‌شود و معادل حجم خالص دادهٔ داخل تونل نیست.</string>
     <string name="bridge_fallback_desc">هر ۲۰ ثانیه سلامت کلودفلر چک میشه</string>
     <string name="bridge_dns">DNS از طریق پل</string>
     <string name="bridge_udp">UDP از طریق پل</string>
