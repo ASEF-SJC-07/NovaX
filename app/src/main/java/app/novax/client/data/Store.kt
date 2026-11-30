@@ -87,8 +87,11 @@ object Store {
 
     // ---------- profiles ----------
     fun addProfiles(list: List<Profile>): Int {
-        val existing = profiles.value.map { it.link }.toSet()
-        val fresh = list.filter { it.link !in existing }
+        // Keep the same node independently when it belongs to a different source.
+        // Manual imports (subId=null) live in the single local "Config" group.
+        val fresh = list.filter { candidate ->
+            profiles.value.none { it.link == candidate.link && it.subId == candidate.subId }
+        }
         if (fresh.isNotEmpty()) {
             profiles.value = profiles.value + fresh
             if (selectedId.value == null) select(fresh.first().id)
