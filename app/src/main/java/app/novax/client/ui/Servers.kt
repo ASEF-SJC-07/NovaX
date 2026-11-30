@@ -3,6 +3,7 @@ package app.novax.client.ui
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,6 +50,9 @@ fun ServersScreen() {
     var subDialog by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var busySub by remember { mutableStateOf<String?>(null) }
+    var busyAll by remember { mutableStateOf(false) }
+    val expandedSubs = remember { mutableStateMapOf<String, Boolean>() }
+    var configExpanded by remember { mutableStateOf(true) }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
     fun toastImport(n: Int) =
@@ -79,9 +83,32 @@ fun ServersScreen() {
         } else toastImport(Store.importText(t))
     }
 
+    fun refreshAll() {
+        if (busyAll) return
+        scope.launch {
+            busyAll = true
+            try {
+                subs.forEach { sub ->
+                    busySub = sub.id
+                    Store.refreshSub(sub)
+                }
+                toast(ctx.getString(R.string.update_all_done))
+            } catch (_: Exception) {
+                toast(ctx.getString(R.string.update_failed))
+            } finally {
+                busySub = null
+                busyAll = false
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.servers), color = TextHi, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { refreshAll() }, enabled = subs.isNotEmpty() && !busyAll) {
+                if (busyAll) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
+                else Icon(Icons.Rounded.Refresh, stringResource(R.string.update_all), tint = if (subs.isNotEmpty()) Cyan else TextLo)
+            }
             IconButton(onClick = {
                 if (!testing) scope.launch {
                     testing = true
@@ -134,10 +161,6 @@ fun ServersScreen() {
                         text = { Text(stringResource(R.string.export_all)) },
                         leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
                         onClick = { menu = false; clipboard.setText(AnnotatedString(Store.exportAll())); toast(ctx.getString(R.string.copied)) })
-                    if (subs.isNotEmpty()) DropdownMenuItem(
-                        text = { Text(stringResource(R.string.update_all)) },
-                        leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
-                        onClick = { menu = false; subs.forEach { refresh(it) } })
                 }
             }
         }
@@ -147,18 +170,48 @@ fun ServersScreen() {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (subs.isNotEmpty()) item {
+            items(subs, key = { "subscription-${it.id}" }) { sub ->
+                val expanded = expandedSubs[sub.id] ?: true
                 GlassCard(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.subscriptions), color = TextLo, fontSize = 12.sp)
-                    subs.forEach { s ->
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Link, null, tint = Violet, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(s.name, color = TextHi, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (busySub == s.id) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
-                            else IconButton(onClick = { refresh(s) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Refresh, null, tint = Cyan) }
-                            IconButton(onClick = { Store.deleteSub(s.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, null, tint = Rose) }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { expandedSubs[sub.id] = !expanded }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Violet)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.Link, null, tint = Violet, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(sub.name, color = TextHi, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${shown.count { it.subId == sub.id }}", color = TextLo, fontSize = 11.sp)
+                        if (busySub == sub.id) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
+                        else IconButton(onClick = { refresh(sub) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update_subscription), tint = Cyan) }
+                        IconButton(onClick = { Store.deleteSub(sub.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete), tint = Rose) }
+                    }
+                    if (expanded) {
+                        val subProfiles = shown.filter { it.subId == sub.id }
+                        if (subProfiles.isEmpty()) Text(stringResource(R.string.no_subscription_nodes), color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                        else subProfiles.forEach { p ->
+                            ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link)
                         }
+                    }
+                }
+            }
+            val localProfiles = shown.filter { it.subId == null }
+            if (localProfiles.isNotEmpty()) item(key = "local-config") {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { configExpanded = !configExpanded }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (configExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Cyan)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Rounded.FolderOpen, null, tint = Cyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.local_config_group), color = TextHi, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text("${localProfiles.size}", color = TextLo, fontSize = 11.sp)
+                    }
+                    if (configExpanded) localProfiles.forEach { p ->
+                        ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link)
                     }
                 }
             }
@@ -174,9 +227,6 @@ fun ServersScreen() {
                     Spacer(Modifier.height(18.dp))
                     NovaChip(stringResource(R.string.paste_clipboard), true) { paste() }
                 }
-            }
-            items(shown, key = { it.id }) { p ->
-                ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link)
             }
         }
     }
