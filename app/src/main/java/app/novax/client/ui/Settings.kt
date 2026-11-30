@@ -165,11 +165,11 @@ private fun BridgeSection(st: AppSettings, upd: ((AppSettings) -> AppSettings) -
                     }
                 }
                 Text(stringResource(R.string.bridge_mode), color = TextLo, fontSize = 12.sp)
-                ChipRow(listOf(stringResource(R.string.bridge_split), stringResource(R.string.bridge_chain)), st.bridgeMode) { i ->
+                ChipRow(listOf(stringResource(R.string.bridge_split), stringResource(R.string.bridge_balanced), stringResource(R.string.bridge_chain)), st.bridgeMode) { i ->
                     upd { it.copy(bridgeMode = i) }
                 }
                 Text(
-                    stringResource(if (st.bridgeMode == 0) R.string.bridge_split_desc else R.string.bridge_chain_desc),
+                    stringResource(when (st.bridgeMode) { 0 -> R.string.bridge_split_desc; 2 -> R.string.bridge_balanced_desc; else -> R.string.bridge_chain_desc }),
                     color = TextLo, fontSize = 12.sp,
                 )
                 AnimatedVisibility(st.bridgeMode == 0) {
