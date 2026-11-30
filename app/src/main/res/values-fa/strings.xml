@@ -119,8 +119,10 @@
     <string name="bridge_pick">انتخاب از لیست سرورها</string>
     <string name="bridge_mode">حالت</string>
     <string name="bridge_split">تقسیم (پیشنهادی)</string>
+    <string name="bridge_balanced">متعادل (نصف)</string>
     <string name="bridge_chain">زنجیره</string>
     <string name="bridge_split_desc">دیتای اصلی ← کلودفلر. DNS و دامنه‌های انتخابی ← پل. UDP و انتقال خودکار کامل به پل به‌صورت پیش‌فرض خاموش است؛ فقط در صورت نیاز روشنش کنید.</string>
+    <string name="bridge_balanced_desc">هسته بر اساس سلامت و پینگ، بین کلودفلر و پل خروجی مناسب را انتخاب می‌کند؛ تقسیم دقیق ۵۰/۵۰ نیست.</string>
     <string name="bridge_chain_desc">کلودفلر از داخل پل وصل میشه. برای وقتی که آی‌پی‌های کلودفلر بسته‌ست، ولی کل دیتا از هر دو کانفیگ رد میشه.</string>
     <string name="bridge_fallback">سوییچ خودکار به پل</string>
     <string name="bridge_light_preset">اعمال حالت کمک سبک</string>
