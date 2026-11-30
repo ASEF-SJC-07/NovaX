@@ -42,6 +42,7 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
     val selectedId by Store.selectedId.collectAsStateWithLifecycle()
     val pings by Store.pings.collectAsStateWithLifecycle()
     val total by Store.total.collectAsStateWithLifecycle()
+    val outboundTraffic by Store.outboundTraffic.collectAsStateWithLifecycle()
     val st by Store.settings.collectAsStateWithLifecycle()
     val since by Store.connectedSince.collectAsStateWithLifecycle()
     val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
@@ -124,6 +125,21 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
                             stringResource(if (st.bridgeMode == 0) R.string.bridge_mode_split else R.string.bridge_mode_chain),
                             color = TextLo, fontSize = 12.sp,
                         )
+                    }
+                    val cloudflare = outboundTraffic["proxy"] ?: (0L to 0L)
+                    val auxiliary = outboundTraffic["bridge"] ?: (0L to 0L)
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.cloudflare_outbound), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("↓ ${fmtBytes(cloudflare.second)}", color = TextHi, fontSize = 13.sp)
+                            Text("↑ ${fmtBytes(cloudflare.first)}", color = TextHi, fontSize = 13.sp)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.bridge_outbound), color = Mint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("↓ ${fmtBytes(auxiliary.second)}", color = TextHi, fontSize = 13.sp)
+                            Text("↑ ${fmtBytes(auxiliary.first)}", color = TextHi, fontSize = 13.sp)
+                        }
                     }
                 }
             }
