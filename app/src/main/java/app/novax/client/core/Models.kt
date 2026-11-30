@@ -36,8 +36,8 @@ data class AppSettings(
     val bridgeLink: String = "",       // share link / profile link of the good, non-Cloudflare config
     val bridgeMode: Int = 0,           // 0 split (CF carries the data), 1 chain (CF dialed through bridge)
     val bridgeDns: Boolean = true,     // DNS lookups go through the bridge
-    val bridgeUdp: Boolean = true,     // non-QUIC UDP (calls, games) through the bridge
-    val bridgeFallback: Boolean = true,// if Cloudflare dies, traffic moves to the bridge automatically
+    val bridgeUdp: Boolean = false,     // non-QUIC UDP (calls, games) through the bridge
+    val bridgeFallback: Boolean = false,// if Cloudflare dies, traffic moves to the bridge automatically
     val bridgeDomains: String = "",    // extra domains forced through the bridge, comma/newline separated
     // ---- extras ----
     val blockQuic: Boolean = true,
