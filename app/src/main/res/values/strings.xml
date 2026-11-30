@@ -119,8 +119,10 @@
     <string name="bridge_pick">Pick from servers</string>
     <string name="bridge_mode">Mode</string>
     <string name="bridge_split">Split (recommended)</string>
+    <string name="bridge_balanced">Balanced (half)</string>
     <string name="bridge_chain">Chain</string>
     <string name="bridge_split_desc">Main data → Cloudflare. DNS and selected domains → bridge. UDP and automatic full fallback are off by default; enable them only if needed.</string>
+    <string name="bridge_balanced_desc">The core chooses between Cloudflare and the bridge using health and latency; this is adaptive, not an exact 50/50 split.</string>
     <string name="bridge_chain_desc">Cloudflare is dialed through the bridge. All traffic uses both configs; this is not lightweight and can increase overhead.</string>
     <string name="bridge_fallback">Auto fallback to bridge</string>
     <string name="bridge_light_preset">Apply light bridge mode</string>
