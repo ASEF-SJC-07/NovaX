@@ -3,6 +3,10 @@ package app.novax.client.core
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
+import java.net.URLEncoder
 import java.net.URLDecoder
 import java.util.UUID
 
@@ -22,11 +26,110 @@ object LinkParser {
         val t = text.trim()
         if (t.isEmpty()) return emptyList()
         if (t.startsWith("{") || t.startsWith("[")) return parseJson(t)
+        parseClashYaml(t).takeIf { it.isNotEmpty() }?.let { return it }
         val direct = t.lines().mapNotNull { parseLine(it) }
         if (direct.isNotEmpty()) return direct
         val decoded = runCatching { b64(t) }.getOrNull() ?: return emptyList()
         val d = decoded.trim()
-        return if (d.startsWith("{") || d.startsWith("[")) parseJson(d) else d.lines().mapNotNull { parseLine(it) }
+        if (d.startsWith("{") || d.startsWith("[")) return parseJson(d)
+        parseClashYaml(d).takeIf { it.isNotEmpty() }?.let { return it }
+        return d.lines().mapNotNull { parseLine(it) }
+    }
+
+    /**
+     * Imports Clash/Mihomo YAML proxy lists. Nodes are converted to share links so the
+     * existing Xray core remains the single runtime. Only protocols/transports that can
+     * be represented by this app's current Xray core are accepted.
+     */
+    private fun parseClashYaml(text: String): List<Profile> = runCatching {
+        val yaml = Yaml(SafeConstructor(LoaderOptions()))
+        val root = yaml.load<Any>(text) as? Map<*, *> ?: return emptyList()
+        val nodes = root["proxies"] as? List<*> ?: return emptyList()
+        nodes.mapNotNull { raw ->
+            val node = raw as? Map<*, *> ?: return@mapNotNull null
+            val name = node["name"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val link = clashNodeToLink(node, name) ?: return@mapNotNull null
+            parseLine(link)?.copy(name = name)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun clashNodeToLink(n: Map<*, *>, name: String): String? {
+        fun value(key: String) = n[key]?.toString().orEmpty()
+        fun nested(key: String): Map<*, *> = n[key] as? Map<*, *> ?: emptyMap<Any, Any>()
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val type = value("type").lowercase()
+        val server = value("server")
+        val port = value("port").toIntOrNull() ?: return null
+        if (server.isBlank() || port !in 1..65535) return null
+        val fragment = enc(name)
+        val network = value("network").ifBlank { "tcp" }.lowercase()
+        if (network !in setOf("tcp", "ws", "grpc", "httpupgrade", "xhttp")) return null
+
+        val ws = nested("ws-opts")
+        val wsHeaders = ws["headers"] as? Map<*, *> ?: emptyMap<Any, Any>()
+        val grpc = nested("grpc-opts")
+        val reality = nested("reality-opts")
+        val tls = n["tls"]?.toString()?.toBooleanStrictOrNull() == true || type == "trojan"
+        val security = if (reality.isNotEmpty()) "reality" else if (tls) "tls" else "none"
+        val sni = value("servername").ifBlank { value("sni") }
+        val host = wsHeaders["Host"]?.toString()
+            ?: wsHeaders["host"]?.toString()
+            ?: value("ws-headers")
+        val path = when (network) {
+            "grpc" -> grpc["grpc-service-name"]?.toString().orEmpty()
+            else -> ws["path"]?.toString().orEmpty()
+        }
+        val common = mutableListOf<String>()
+        common += "type=$network"
+        common += "security=$security"
+        if (host.isNotBlank()) common += "host=${enc(host)}"
+        if (path.isNotBlank()) common += (if (network == "grpc") "serviceName" else "path") + "=${enc(path)}"
+        if (sni.isNotBlank()) common += "sni=${enc(sni)}"
+        val fp = value("client-fingerprint")
+        if (fp.isNotBlank()) common += "fp=${enc(fp)}"
+        val alpn = (n["alpn"] as? List<*>)?.joinToString(",") ?: value("alpn")
+        if (alpn.isNotBlank()) common += "alpn=${enc(alpn)}"
+        if (n["skip-cert-verify"]?.toString()?.toBooleanStrictOrNull() == true) common += "allowInsecure=1"
+        if (reality.isNotEmpty()) {
+            reality["public-key"]?.toString()?.let { common += "pbk=${enc(it)}" }
+            reality["short-id"]?.toString()?.let { common += "sid=${enc(it)}" }
+        }
+
+        return when (type) {
+            "ss" -> {
+                // SIP002 share URI. Plugin-based SS variants are deliberately rejected.
+                if (value("plugin").isNotBlank()) return null
+                val method = value("cipher")
+                val password = value("password")
+                if (method.isBlank() || password.isBlank()) return null
+                val credentials = android.util.Base64.encodeToString(
+                    "$method:$password".toByteArray(Charsets.UTF_8),
+                    android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE
+                ).trimEnd('=')
+                "ss://$credentials@$server:$port#$fragment"
+            }
+            "vmess" -> {
+                val uuid = value("uuid")
+                if (uuid.isBlank()) return null
+                val j = JSONObject()
+                    .put("v", "2").put("ps", name).put("add", server).put("port", port)
+                    .put("id", uuid).put("aid", value("alterId").ifBlank { "0" })
+                    .put("scy", value("cipher").ifBlank { "auto" })
+                    .put("net", network).put("tls", if (tls) "tls" else "")
+                    .put("host", host).put("path", path).put("sni", sni).put("fp", fp)
+                    .put("alpn", alpn)
+                val encoded = android.util.Base64.encodeToString(j.toString().toByteArray(), android.util.Base64.NO_WRAP)
+                "vmess://$encoded"
+            }
+            "vless", "trojan" -> {
+                val credential = if (type == "vless") value("uuid") else value("password")
+                if (credential.isBlank()) return null
+                if (type == "vless" && value("flow").isNotBlank()) common += "flow=${enc(value("flow"))}"
+                val query = common.joinToString("&")
+                "$type://${enc(credential)}@$server:$port?$query#$fragment"
+            }
+            else -> null
+        }
     }
 
     private fun parseJson(t: String): List<Profile> {
