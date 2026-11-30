@@ -62,6 +62,7 @@ object LinkParser {
         val port = value("port").toIntOrNull() ?: return null
         if (server.isBlank() || port !in 1..65535) return null
         val fragment = enc(name)
+        val uriHost = if (server.contains(':') && !server.startsWith("[")) "[$server]" else server
         val network = value("network").ifBlank { "tcp" }.lowercase()
         if (network !in setOf("tcp", "ws", "grpc", "httpupgrade", "xhttp")) return null
 
@@ -106,7 +107,7 @@ object LinkParser {
                     "$method:$password".toByteArray(Charsets.UTF_8),
                     android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE
                 ).trimEnd('=')
-                "ss://$credentials@$server:$port#$fragment"
+                "ss://$credentials@$uriHost:$port#$fragment"
             }
             "vmess" -> {
                 val uuid = value("uuid")
@@ -126,7 +127,7 @@ object LinkParser {
                 if (credential.isBlank()) return null
                 if (type == "vless" && value("flow").isNotBlank()) common += "flow=${enc(value("flow"))}"
                 val query = common.joinToString("&")
-                "$type://${enc(credential)}@$server:$port?$query#$fragment"
+                "$type://${enc(credential)}@$uriHost:$port?$query#$fragment"
             }
             else -> null
         }
