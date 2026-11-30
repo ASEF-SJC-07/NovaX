@@ -120,7 +120,9 @@
     <string name="bridge_chain_desc">Cloudflare is dialed through the bridge. All traffic uses both configs; this is not lightweight and can increase overhead.</string>
     <string name="bridge_fallback">Auto fallback to bridge</string>
     <string name="bridge_light_preset">Apply light bridge mode</string>
-    <string name="traffic_stats_note">Measured from Android per-app network byte counters; includes protocol overhead and control traffic, so it is not pure tunnel payload.</string>
+    <string name="traffic_stats_note">Live byte counters from Xray for each outbound; includes protocol overhead and is not pure app payload.</string>
+    <string name="cloudflare_outbound">Cloudflare outbound</string>
+    <string name="bridge_outbound">Auxiliary config outbound</string>
     <string name="bridge_fallback_desc">Health-checks Cloudflare every 20s</string>
     <string name="bridge_dns">DNS through bridge</string>
     <string name="bridge_udp">UDP through bridge</string>
