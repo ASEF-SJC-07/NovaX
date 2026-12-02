@@ -69,8 +69,8 @@ private fun validate(file: File, engine: Engine) {
         }
         Engine.XRAY -> {
             require(file.extension.lowercase() == "json") { "برای Xray فایل JSON انتخاب کنید" }
-            val root = org.json.JSONObject(file.readText())
-            require(root.length() > 0) { "فایل JSON خالی است" }
+            val text = file.readText().trim()
+            require(text.startsWith("{") && text.endsWith("}")) { "ساختار JSON معتبر نیست" }
         }
     }
 }
