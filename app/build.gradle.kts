@@ -15,7 +15,7 @@ android {
         versionName = System.getenv("GITHUB_REF_NAME")
             ?.takeIf { it.startsWith("v") }
             ?.removePrefix("v")
-            ?: "1.1.0-build.${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
+            ?: "0.0.1-build.${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
     }
 
     splits {
