@@ -14,6 +14,11 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class Engine { XRAY, CLASH }
 
@@ -28,6 +33,9 @@ private fun DesktopUi() {
     var tun by remember { mutableStateOf(false) }
     var systemProxy by remember { mutableStateOf(false) }
     var port by remember { mutableStateOf("7890") }
+    var pingBusy by remember { mutableStateOf(false) }
+    var pingStatus by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val runner = remember { CoreRunner() }
 
     MaterialTheme {
@@ -48,6 +56,29 @@ private fun DesktopUi() {
                 }
             }) { Text("وارد کردن کانفیگ") }
             Text(config?.absolutePath ?: "فایلی انتخاب نشده است")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Button(enabled = config != null && !running && !pingBusy, onClick = {
+                    val selected = config ?: return@Button
+                    pingBusy = true
+                    pingStatus = "در حال انجام یک تست TCP..."
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val endpoint = extractEndpoint(selected, engine)
+                                val started = System.nanoTime()
+                                Socket().use { it.connect(InetSocketAddress(endpoint.first, endpoint.second), 3000) }
+                                ((System.nanoTime() - started) / 1_000_000.0).toLong()
+                            }
+                        }
+                        pingStatus = result.fold(
+                            onSuccess = { "پینگ TCP: $it ms" },
+                            onFailure = { "تست ناموفق: ${it.message ?: "اتصال برقرار نشد"}" }
+                        )
+                        pingBusy = false
+                    }
+                }) { Text(if (pingBusy) "در حال تست..." else "تست پینگ") }
+                if (pingStatus.isNotBlank()) Text(pingStatus)
+            }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text("پورت پراکسی محلی")
                 Spacer(Modifier.width(10.dp))
@@ -78,6 +109,35 @@ private fun DesktopUi() {
             Text("برای TUN باید برنامه را با Run as administrator اجرا کنید. در حالت TUN، تنظیمات tun در نسخهٔ کاری کانفیگ Mihomo فعال می‌شود.", style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/**
+ * Returns the first usable upstream endpoint from an imported Mihomo YAML or Xray JSON config.
+ * SnakeYAML also accepts JSON documents, so no second parser is required.
+ */
+private fun extractEndpoint(file: File, engine: Engine): Pair<String, Int> {
+    val root = Yaml().load<Any>(file.readText()) as? Map<*, *>
+        ?: error("ساختار کانفیگ قابل خواندن نیست")
+    val candidates: List<*> = when (engine) {
+        Engine.CLASH -> root["proxies"] as? List<*> ?: emptyList<Any>()
+        Engine.XRAY -> root["outbounds"] as? List<*> ?: emptyList<Any>()
+    }
+    for (candidate in candidates) {
+        val item = candidate as? Map<*, *> ?: continue
+        val endpoint = if (engine == Engine.CLASH) {
+            item["server"]?.toString() to (item["port"] as? Number)?.toInt()
+        } else {
+            val settings = item["settings"] as? Map<*, *> ?: continue
+            val node = (settings["vnext"] as? List<*>)?.firstOrNull() as? Map<*, *>
+                ?: (settings["servers"] as? List<*>)?.firstOrNull() as? Map<*, *>
+                ?: continue
+            (node["address"] ?: node["server"])?.toString() to (node["port"] as? Number)?.toInt()
+        }
+        val host = endpoint.first?.takeIf { it.isNotBlank() } ?: continue
+        val port = endpoint.second?.takeIf { it in 1..65535 } ?: continue
+        return host to port
+    }
+    error("هیچ سرور قابل تستی در کانفیگ پیدا نشد")
 }
 
 private fun validate(file: File, engine: Engine) {
