@@ -27,11 +27,27 @@ android {
         }
     }
 
+    signingConfigs {
+        create("stableRelease") {
+            val keystorePath = System.getenv("NOVAX_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("NOVAX_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("NOVAX_KEY_ALIAS")
+                keyPassword = System.getenv("NOVAX_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK is installable straight from CI.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use the persistent CI keystore when configured; debug signing is only a bootstrap fallback.
+            signingConfig = if (System.getenv("NOVAX_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("stableRelease")
+            }
         }
     }
 
