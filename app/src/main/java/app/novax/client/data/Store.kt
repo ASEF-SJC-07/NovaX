@@ -9,6 +9,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -29,6 +31,7 @@ object Store {
     val selectedId = MutableStateFlow<String?>(null)
     val settings = MutableStateFlow(AppSettings())
     val pings = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val pingQuality = MutableStateFlow<Map<String, PingQuality>>(emptyMap())
 
     val vpn = MutableStateFlow<VpnState>(VpnState.Disconnected)
     val speed = MutableStateFlow(0L to 0L)       // up, down  (bytes/s)
@@ -43,8 +46,13 @@ object Store {
         if (!byPing || p.isEmpty()) list else list.sortedBy { pingKey(p[it.id]) }
 
     fun bestProfile(): Profile? = profiles.value
-        .filter { (pings.value[it.id] ?: -1) > 0 }
-        .minByOrNull { pings.value[it.id]!! }
+        .filter { (pingQuality.value[it.id]?.latencyMs ?: pings.value[it.id] ?: -1) > 0 }
+        .minByOrNull { pingQuality.value[it.id]?.score ?: (pings.value[it.id] ?: Long.MAX_VALUE).toDouble() }
+
+    fun radarRanking(limit: Int = 3): List<Pair<Profile, PingQuality>> =
+        profiles.value.mapNotNull { profile ->
+            pingQuality.value[profile.id]?.takeIf { it.latencyMs > 0 }?.let { profile to it }
+        }.sortedBy { it.second.score }.take(limit)
 
     fun findProfile(id: String?): Profile? = profiles.value.firstOrNull { it.id == id }
 
@@ -146,6 +154,10 @@ object Store {
     }
 
     // ---------- latency ----------
+    /**
+     * Three independent probes per server. The median resists one-off spikes;
+     * jitter and packet loss expose unstable nodes that a single ping hides.
+     */
     suspend fun pingAll() = coroutineScope {
         val st = settings.value
         val real = st.realPing && runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
@@ -155,17 +167,33 @@ object Store {
         profiles.value.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    var ms = -1L
-                    if (real) {
-                        ms = runCatching {
-                            CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" })
-                        }.getOrDefault(-1)
+                    val samples = mutableListOf<Long>()
+                    repeat(3) { index ->
+                        var ms = -1L
+                        if (real) {
+                            ms = runCatching {
+                                CoreBridge.measureDelay(
+                                    ConfigBuilder.build(p, st, dir, forTest = true),
+                                    st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
+                                )
+                            }.getOrDefault(-1)
+                        }
+                        if (!real || ms == -2L) {
+                            val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
+                            ms = tcpPing(host, p.port)
+                        }
+                        if (ms > 0) samples += ms
+                        if (index < 2) delay(250)
                     }
-                    if (!real || ms == -2L) {
-                        val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
-                        ms = tcpPing(host, p.port)
-                    }
-                    pings.update { it + (p.id to ms) }
+
+                    val sorted = samples.sorted()
+                    val median = if (sorted.isEmpty()) -1L else sorted[sorted.size / 2]
+                    val jitter = if (samples.size < 2) -1L else
+                        samples.zipWithNext { a, b -> abs(a - b) }.average().toLong()
+                    val loss = ((3 - samples.size) * 100) / 3
+                    val quality = PingQuality(median, jitter, loss, samples.size)
+                    pings.update { it + (p.id to median) }
+                    pingQuality.update { it + (p.id to quality) }
                 }
             }
         }.awaitAll()
