@@ -2,6 +2,7 @@ package app.novax.client.core
 
 import android.content.Context
 import android.net.VpnService
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import java.io.File
@@ -67,7 +68,8 @@ object MihomoBridge {
                             val protocol = (callArgs?.getOrNull(0) as Number).toInt()
                             val source = parseSocketAddress(callArgs?.getOrNull(1)?.toString().orEmpty())
                             val target = parseSocketAddress(callArgs?.getOrNull(2)?.toString().orEmpty())
-                            service.getConnectionOwnerUid(protocol, source, target)
+                            (service.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+                                .getConnectionOwnerUid(protocol, source, target)
                         }.getOrDefault(-1)
                     }
                     "toString" -> "NovaXMihomoTunCallback"
