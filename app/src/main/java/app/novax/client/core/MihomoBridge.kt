@@ -99,10 +99,12 @@ object MihomoBridge {
         check(errorText == null) { "بارگذاری کانفیگ Mihomo ناموفق بود: $errorText" }
     }
 
-    fun startTun(fd: Int) {
+    fun startTun(fd: Int, ipv6: Boolean) {
         val callback = tunCallback ?: error("ابتدا callback سرویس VPN را آماده کنید")
+        val gateway = if (ipv6) "10.10.14.1/30,fd10:14::1/126" else "10.10.14.1/30"
+        val dns = if (ipv6) "10.10.14.2,fd10:14::2" else "10.10.14.2"
         try {
-            invoke("startTun", fd, "system", "10.10.14.1/30", "10.10.14.2", "10.10.14.2", callback)
+            invoke("startTun", fd, "system", gateway, "10.10.14.2", dns, callback)
         } finally {
             // The core duplicates the descriptor and takes ownership of that duplicate.
             runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() }
