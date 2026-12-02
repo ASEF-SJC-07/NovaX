@@ -145,9 +145,10 @@ private class CoreRunner {
         if (!proxyBackup.exists()) {
             val enable = registryValue("ProxyEnable") ?: "0"
             val server = registryValue("ProxyServer") ?: ""
-            proxyBackup.writeText("$enable\n$server")
+            val override = registryValue("ProxyOverride") ?: ""
+            proxyBackup.writeText("$enable\n$server\n$override")
         }
-        powershell("Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyEnable -Type DWord -Value 1; Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -Type String -Value '127.0.0.1:$port'; Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyOverride -Type String -Value '<local>';")
+        powershell("New-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyEnable -PropertyType DWord -Value 1 -Force | Out-Null; New-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -PropertyType String -Value '127.0.0.1:$port' -Force | Out-Null; New-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyOverride -PropertyType String -Value '<local>' -Force | Out-Null;")
         powershell("Add-Type -Namespace Win32 -Name Native -MemberDefinition '[DllImport(\"wininet.dll\",SetLastError=true)] public static extern bool InternetSetOption(IntPtr h,int o,IntPtr b,int l);'; [Win32.Native]::InternetSetOption([IntPtr]::Zero,39,[IntPtr]::Zero,0) | Out-Null; [Win32.Native]::InternetSetOption([IntPtr]::Zero,37,[IntPtr]::Zero,0) | Out-Null")
     }
 
@@ -165,8 +166,9 @@ private class CoreRunner {
         val values = proxyBackup.readLines()
         if (values.isNotEmpty()) {
             val enabled = values[0].toIntOrNull() ?: 0
-            val server = values.getOrElse(1) { "" }
-            powershell("Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyEnable -Type DWord -Value $enabled; if ('$server' -eq '') { Remove-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -ErrorAction SilentlyContinue } else { Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -Type String -Value '$server' }")
+            val server = values.getOrElse(1) { "" }.replace("'", "''")
+            val override = values.getOrElse(2) { "" }.replace("'", "''")
+            powershell("New-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyEnable -PropertyType DWord -Value $enabled -Force | Out-Null; if ('$server' -eq '') { Remove-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -ErrorAction SilentlyContinue } else { New-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -PropertyType String -Value '$server' -Force | Out-Null }; if ('$override' -eq '') { Remove-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyOverride -ErrorAction SilentlyContinue } else { New-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyOverride -PropertyType String -Value '$override' -Force | Out-Null }")
         }
         proxyBackup.delete()
     }
