@@ -159,6 +159,9 @@ object Store {
      * jitter and packet loss expose unstable nodes that a single ping hides.
      */
     suspend fun pingAll() = coroutineScope {
+        // Clear previous results so a new scan never displays stale quality data.
+        pings.value = emptyMap()
+        pingQuality.value = emptyMap()
         val st = settings.value
         val real = st.realPing && runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
         val sem = Semaphore(if (real) 6 else 12)
