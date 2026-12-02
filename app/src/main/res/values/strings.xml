@@ -134,4 +134,12 @@
     <string name="bridge_udp">UDP through bridge</string>
     <string name="bridge_udp_desc">Voice/video calls and games</string>
     <string name="bridge_domains">Domains through bridge</string>
+    <string name="radar_title">NovaX Network Radar</string>
+    <string name="radar_desc">3-pass latency, jitter and packet-loss ranking</string>
+    <string name="radar_running">Scanning…</string>
+    <string name="radar_scan">SCAN</string>
+    <string name="radar_no_results">Tap to test all servers and find the steadiest route.</string>
+    <string name="radar_metrics">%1$d ms · jitter ±%2$d ms · loss %3$d%%</string>
+    <string name="radar_latency_only">%1$d ms · loss %2$d%%</string>
+    <string name="radar_best">BEST</string>
 </resources>
