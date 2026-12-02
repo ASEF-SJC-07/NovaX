@@ -24,6 +24,8 @@ jobs:
         run: |
           mkdir -p app/libs app/src/main/assets
           curl -fL --retry 3 -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
+          curl -fL --retry 3 -o app/libs/libclash.aar https://github.com/Asterisk4Magisk/AndroidLibClashLite/releases/download/v1.19.34-android.11/libclash.aar
+          echo "d2ff42e64a3d137000003af36c6b133fe50eb9c3916e467a73c0a71011bfe77a  app/libs/libclash.aar" | sha256sum --check -
           for f in geoip.dat geosite.dat; do
             curl -fL --retry 3 -o app/src/main/assets/$f https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/$f || { rm -f app/src/main/assets/$f; echo "::warning::could not download $f"; }
           done
