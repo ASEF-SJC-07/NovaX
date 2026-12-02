@@ -55,7 +55,7 @@ private fun DesktopUi() {
                 }) { Text("توقف") }
             }
             Text(status)
-            Text("توجه: فایل‌های xray.exe و mihomo.exe باید در پوشه cores کنار برنامه باشند. این نسخه اولیه هنوز TUN ویندوز، مدیریت Administrator و تنظیم خودکار system proxy را پیاده‌سازی نمی‌کند.", style = MaterialTheme.typography.bodySmall)
+            Text("هسته‌های رسمی Xray و Mihomo در بسته ویندوز قرار می‌گیرند. TUN و تنظیم خودکار پراکسی سیستم هنوز در این نسخه پیاده‌سازی نشده‌اند.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -77,19 +77,38 @@ private fun validate(file: File, engine: Engine) {
 
 private class CoreRunner {
     private var process: Process? = null
+
+    private fun installBundledCore(engine: Engine, home: File): File {
+        val name = if (engine == Engine.XRAY) "xray.exe" else "mihomo.exe"
+        val target = File(home, "cores/$name")
+        if (target.isFile && target.length() > 0L) return target
+        val resource = "cores/$name"
+        val stream = javaClass.classLoader.getResourceAsStream(resource)
+            ?: error("هسته $name داخل بسته برنامه پیدا نشد")
+        target.parentFile.mkdirs()
+        stream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        return target
+    }
+
     fun start(engine: Engine, config: File) {
         check(process?.isAlive != true) { "یک هسته از قبل فعال است" }
-        val binary = File("cores", if (engine == Engine.XRAY) "xray.exe" else "mihomo.exe")
-        require(binary.isFile) { "فایل ${binary.absolutePath} موجود نیست" }
         val home = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
+        val binary = installBundledCore(engine, home)
         val target = File(home, if (engine == Engine.XRAY) "config.json" else "config.yaml")
         Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         val args = if (engine == Engine.XRAY) listOf(binary.absolutePath, "run", "-c", target.absolutePath)
             else listOf(binary.absolutePath, "-d", home.absolutePath, "-f", target.absolutePath)
         process = ProcessBuilder(args).directory(home).redirectErrorStream(true)
             .redirectOutput(File(home, "core.log")).start()
-        Thread.sleep(300)
-        check(process?.isAlive == true) { "هسته اجرا نشد؛ core.log را بررسی کنید" }
+        Thread.sleep(500)
+        check(process?.isAlive == true) { "هسته اجرا نشد؛ فایل .novax/core.log را بررسی کنید" }
     }
-    fun stop() { process?.destroy(); process?.waitFor(); process = null }
+
+    fun stop() {
+        process?.let { running ->
+            running.destroy()
+            if (!running.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) running.destroyForcibly()
+        }
+        process = null
+    }
 }
