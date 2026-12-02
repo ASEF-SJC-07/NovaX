@@ -189,7 +189,7 @@ object Store {
         val sem = Semaphore(if (real) 6 else 12)
         val clean = st.cleanIp.trim()
         val dir = CoreBridge.assetsDir(appCtx)
-        profiles.value.map { p ->
+        profiles.value.filter { it.type != "clash" }.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
                     val samples = mutableListOf<Long>()
