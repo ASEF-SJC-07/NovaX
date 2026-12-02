@@ -89,8 +89,11 @@ jobs:
           Invoke-WebRequest -Uri $mihomoAsset.browser_download_url -OutFile $mihomoZip
           $mihomoExtract = Join-Path $env:RUNNER_TEMP "mihomo"
           Expand-Archive -Path $mihomoZip -DestinationPath $mihomoExtract -Force
-          $mihomoExe = Get-ChildItem -Path $mihomoExtract -Filter "mihomo-windows-amd64.exe" -Recurse | Select-Object -First 1
-          if (-not $mihomoExe) { throw "Mihomo executable missing from official archive." }
+          $mihomoExe = Get-ChildItem -Path $mihomoExtract -Filter "*.exe" -Recurse | Where-Object { $_.Name -match "mihomo" } | Select-Object -First 1
+          if (-not $mihomoExe) {
+            Get-ChildItem -Path $mihomoExtract -Recurse | Select-Object FullName | Format-Table -AutoSize
+            throw "Mihomo executable missing from official archive."
+          }
           Copy-Item $mihomoExe.FullName (Join-Path $coreDir "mihomo.exe") -Force
           Get-ChildItem $mihomoExtract -File | Where-Object { $_.Name -match "^(LICENSE|LICENSE\.txt|README\.md|wintun\.dll)$" } | Copy-Item -Destination $coreDir -Force
           if (-not (Test-Path (Join-Path $coreDir "wintun.dll"))) {
