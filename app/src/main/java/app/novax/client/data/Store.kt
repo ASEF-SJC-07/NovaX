@@ -186,10 +186,10 @@ object Store {
         val sem = Semaphore(if (real) 6 else 12)
         val clean = st.cleanIp.trim()
         val dir = CoreBridge.assetsDir(appCtx)
-        profiles.value.filter { it.type != "clash" }.map { p ->
+        profiles.value.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    val latency = if (real) {
+                    val latency = if (real && p.type != "clash") {
                         runCatching {
                             CoreBridge.measureDelay(
                                 ConfigBuilder.build(p, st, dir, forTest = true),
