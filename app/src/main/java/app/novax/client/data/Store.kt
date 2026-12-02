@@ -84,7 +84,29 @@ object Store {
         profiles.value = loadProfiles()
         subs.value = loadSubs()
         selectedId.value = sp.getString("selected", null)
+        migrateFragmentDefault()
         settings.value = loadSettings()
+    }
+
+    /**
+     * One-time settings migration: keep the Fragment TLS control available,
+     * but start it disabled for existing installations as well as fresh ones.
+     * Other saved settings are preserved.
+     */
+    private fun migrateFragmentDefault() {
+        val migrationKey = "migration_fragment_default_off_v1"
+        if (sp.getBoolean(migrationKey, false)) return
+
+        val json = try {
+            JSONObject(sp.getString("settings", "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        json.put("fragment", false)
+        sp.edit()
+            .putString("settings", json.toString())
+            .putBoolean(migrationKey, true)
+            .apply()
     }
 
     // ---------- selection ----------
