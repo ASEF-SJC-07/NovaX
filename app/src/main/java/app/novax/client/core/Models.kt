@@ -12,6 +12,18 @@ data class Profile(
     val subId: String? = null,
 )
 
+data class PingQuality(
+    val latencyMs: Long,
+    val jitterMs: Long,
+    val packetLossPercent: Int,
+    val successfulSamples: Int,
+) {
+    /** Lower scores indicate a faster, steadier, more reliable endpoint. */
+    val score: Double
+        get() = if (latencyMs <= 0) Double.MAX_VALUE
+        else latencyMs + jitterMs.coerceAtLeast(0) * 1.5 + packetLossPercent * 8.0
+}
+
 data class Subscription(val id: String, val name: String, val url: String)
 
 data class AppSettings(
