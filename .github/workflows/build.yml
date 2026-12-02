@@ -61,7 +61,8 @@ jobs:
             echo "NOVAX_KEYSTORE_PATH=$RUNNER_TEMP/novax-release.jks" >> "$GITHUB_ENV"
             echo "::notice::Persistent release signing is configured."
           else
-            echo "::warning::Persistent signing secrets are not configured; this APK uses the temporary debug key and must not be used for long-term updates."
+            echo "::error::Persistent signing secrets are required. Refusing to build an APK with a temporary debug key."
+            exit 1
           fi
           
       - uses: gradle/actions/setup-gradle@v4
