@@ -13,9 +13,18 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.novax.desktop.MainKt"
+        // Release packaging currently fails in the plugin's default ProGuard pass:
+        // it reports hundreds of optional Compose/Kotlin serialization references.
+        // Keep the release packages runnable and deterministic; minification is not
+        // required for this desktop client.
+        buildTypes.release.proguard {
+            isEnabled.set(false)
+        }
         nativeDistributions {
-            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
-                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
+            targetFormats(
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi
+            )
             packageName = "NovaX"
             packageVersion = "0.0.1"
             description = "NovaX dual-core proxy client"
