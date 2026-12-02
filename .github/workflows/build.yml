@@ -26,6 +26,43 @@ jobs:
           curl -fL --retry 3 -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
           curl -fL --retry 3 -o app/libs/libclash.aar https://github.com/Asterisk4Magisk/AndroidLibClashLite/releases/download/v1.19.34-android.11/libclash.aar
           echo "d2ff42e64a3d137000003af36c6b133fe50eb9c3916e467a73c0a71011bfe77a  app/libs/libclash.aar" | sha256sum --check -
+          # Both gomobile AARs are built with Go 1.27 and ship identical go.Seq
+          # wrapper classes plus libgojni.so. Keep the shared runtime from Xray once,
+          # and retain Mihomo's unique libclash wrappers/native core.
+          python3 - <<'PY'
+          import io
+          import zipfile
+          from pathlib import Path
+
+          aar = Path("app/libs/libclash.aar")
+          with zipfile.ZipFile(aar, "r") as source:
+              entries = {name: source.read(name) for name in source.namelist()}
+
+          classes = entries.get("classes.jar")
+          if classes is None:
+              raise SystemExit("libclash.aar has no classes.jar")
+          with zipfile.ZipFile(io.BytesIO(classes), "r") as source:
+              kept = {name: source.read(name) for name in source.namelist()
+                      if not name.startswith("go/")}
+          rebuilt = io.BytesIO()
+          with zipfile.ZipFile(rebuilt, "w", zipfile.ZIP_DEFLATED) as target:
+              for name, data in kept.items():
+                  target.writestr(name, data)
+          entries["classes.jar"] = rebuilt.getvalue()
+
+          removed_native = [name for name in entries
+                            if name.startswith("jni/") and name.endswith("/libgojni.so")]
+          for name in removed_native:
+              del entries[name]
+          if not removed_native:
+              raise SystemExit("Expected libgojni.so in libclash.aar; refusing unsafe repack")
+          temp = aar.with_suffix(".aar.tmp")
+          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as target:
+              for name, data in entries.items():
+                  target.writestr(name, data)
+          temp.replace(aar)
+          print("Removed duplicate gomobile classes and native runtime:", removed_native)
+          PY
           for f in geoip.dat geosite.dat; do
             curl -fL --retry 3 -o app/src/main/assets/$f https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/$f || { rm -f app/src/main/assets/$f; echo "::warning::could not download $f"; }
           done
