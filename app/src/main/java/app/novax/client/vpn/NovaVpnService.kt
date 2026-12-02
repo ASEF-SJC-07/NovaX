@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.util.Log
@@ -118,11 +119,16 @@ class NovaVpnService : VpnService() {
         statsJob = scope.launch {
             val totals = mutableMapOf<String, Pair<Long, Long>>()
             val nm = getSystemService(NotificationManager::class.java)
+            var lastSampleAt = SystemClock.elapsedRealtime()
             while (isActive) {
                 delay(1000)
                 if (stopping) break
 
-                // Xray's own per-outbound counters; query resets each interval.
+                // Xray's own per-outbound counters; each query returns and resets the interval counters.
+                // Measure the real interval because coroutine scheduling is not guaranteed to be exact.
+                val sampledAt = SystemClock.elapsedRealtime()
+                val elapsedMs = (sampledAt - lastSampleAt).coerceAtLeast(1L)
+                lastSampleAt = sampledAt
                 val delta = CoreBridge.queryOutboundTrafficStats()
                 delta.forEach { (tag, bytes) ->
                     val old = totals[tag] ?: (0L to 0L)
@@ -139,12 +145,15 @@ class NovaVpnService : VpnService() {
                 val down = proxyDelta.second + directDelta.second +
                     if (bridgeEnabled && bridgeMode != 1) bridgeDelta.second else 0L
 
-                Store.speed.value = up to down
+                // Session totals use raw bytes; live speed is normalized by the measured sample interval.
+                val upSpeed = (up.toDouble() * 1000.0 / elapsedMs).toLong().coerceAtLeast(0L)
+                val downSpeed = (down.toDouble() * 1000.0 / elapsedMs).toLong().coerceAtLeast(0L)
+                Store.speed.value = upSpeed to downSpeed
                 val previous = Store.total.value
                 Store.total.value = (previous.first + up) to (previous.second + down)
 
                 if (!stopping && isActive) {
-                    val text = if (showSpeed) "$name   ↓ ${fmtBytes(down)}/s   ↑ ${fmtBytes(up)}/s" else name
+                    val text = if (showSpeed) "$name   ↓ ${fmtBytes(downSpeed)}/s   ↑ ${fmtBytes(upSpeed)}/s" else name
                     nm.notify(NID, notif(text))
                 }
             }
@@ -186,6 +195,13 @@ class NovaVpnService : VpnService() {
             Store.vpn.value = VpnState.Disconnected
             finish()
         }
+    }
+
+    // Removing the app task from Recents should stop the VPN service as well.
+    // Otherwise its foreground notification and tunnel can outlive the app UI.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        shutdown()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onRevoke() { shutdown() }
