@@ -13,6 +13,7 @@ import java.awt.Frame
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.TimeUnit
 
 private enum class Engine { XRAY, CLASH }
 
@@ -24,38 +25,57 @@ private fun DesktopUi() {
     var config by remember { mutableStateOf<File?>(null) }
     var status by remember { mutableStateOf("یک فایل کانفیگ انتخاب کنید.") }
     var running by remember { mutableStateOf(false) }
+    var tun by remember { mutableStateOf(false) }
+    var systemProxy by remember { mutableStateOf(false) }
+    var port by remember { mutableStateOf("7890") }
     val runner = remember { CoreRunner() }
+
     MaterialTheme {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("NovaX", style = MaterialTheme.typography.headlineLarge)
-            Text("کلاینت دسکتاپ • انتخاب موتور مستقل Xray یا Clash")
+            Text("کلاینت دسکتاپ • Xray و Clash / Mihomo")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(engine == Engine.XRAY, { engine = Engine.XRAY; config = null }, label = { Text("Xray") })
-                FilterChip(engine == Engine.CLASH, { engine = Engine.CLASH; config = null }, label = { Text("Clash / Mihomo") })
+                FilterChip(engine == Engine.XRAY, { if (!running) { engine = Engine.XRAY; config = null; tun = false } }, label = { Text("Xray") })
+                FilterChip(engine == Engine.CLASH, { if (!running) { engine = Engine.CLASH; config = null } }, label = { Text("Clash / Mihomo") })
             }
-            Button(onClick = {
+            Button(enabled = !running, onClick = {
                 val dialog = FileDialog(null as Frame?, "انتخاب کانفیگ", FileDialog.LOAD)
                 dialog.isVisible = true
                 if (dialog.file != null) {
                     val candidate = File(dialog.directory, dialog.file)
-                    try {
-                        validate(candidate, engine); config = candidate
-                        status = "فایل معتبر: ${candidate.name}"
-                    } catch (e: Exception) { status = "خطا: ${e.message}" }
+                    try { validate(candidate, engine); config = candidate; status = "فایل معتبر: ${candidate.name}" }
+                    catch (e: Exception) { status = "خطا: ${e.message}" }
                 }
             }) { Text("وارد کردن کانفیگ") }
             Text(config?.absolutePath ?: "فایلی انتخاب نشده است")
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("پورت پراکسی محلی")
+                Spacer(Modifier.width(10.dp))
+                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, modifier = Modifier.width(110.dp), singleLine = true)
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = systemProxy, onCheckedChange = { systemProxy = it }, enabled = !running)
+                Text("استفاده از پراکسی سیستم Windows")
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = tun, onCheckedChange = { tun = it }, enabled = !running && engine == Engine.CLASH)
+                Text("حالت TUN (فقط Mihomo؛ نیازمند اجرای Administrator)")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !running && config != null, onClick = {
-                    try { runner.start(engine, config!!); running = true; status = "هسته اجرا شد." }
-                    catch (e: Exception) { status = "اجرا ناموفق: ${e.message}" }
+                    try {
+                        runner.start(engine, config!!, tun)
+                        if (systemProxy) runner.enableSystemProxy(port.toIntOrNull() ?: error("پورت نامعتبر است"))
+                        running = true
+                        status = "هسته فعال است. گزارش اجرا: %USERPROFILE%\\.novax\\core.log"
+                    } catch (e: Exception) { runner.stop(); status = "اجرا ناموفق: ${e.message}" }
                 }) { Text("شروع") }
                 OutlinedButton(enabled = running, onClick = {
-                    runner.stop(); running = false; status = "هسته متوقف شد."
+                    runner.stop(); running = false; status = "هسته متوقف شد و پراکسی سیستم بازیابی شد."
                 }) { Text("توقف") }
             }
             Text(status)
-            Text("هسته‌های رسمی Xray و Mihomo در بسته ویندوز قرار می‌گیرند. TUN و تنظیم خودکار پراکسی سیستم هنوز در این نسخه پیاده‌سازی نشده‌اند.", style = MaterialTheme.typography.bodySmall)
+            Text("برای TUN باید برنامه را با Run as administrator اجرا کنید. در حالت TUN، تنظیمات tun در نسخهٔ کاری کانفیگ Mihomo فعال می‌شود.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -77,38 +97,95 @@ private fun validate(file: File, engine: Engine) {
 
 private class CoreRunner {
     private var process: Process? = null
+    private val home = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
+    private val proxyBackup = File(home, "windows-proxy-backup.txt")
+    private val proxyKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
 
-    private fun installBundledCore(engine: Engine, home: File): File {
+    private fun installBundledCore(engine: Engine): File {
         val name = if (engine == Engine.XRAY) "xray.exe" else "mihomo.exe"
         val target = File(home, "cores/$name")
         if (target.isFile && target.length() > 0L) return target
-        val resource = "cores/$name"
-        val stream = javaClass.classLoader.getResourceAsStream(resource)
+        val stream = javaClass.classLoader.getResourceAsStream("cores/$name")
             ?: error("هسته $name داخل بسته برنامه پیدا نشد")
         target.parentFile.mkdirs()
         stream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
         return target
     }
 
-    fun start(engine: Engine, config: File) {
+    fun start(engine: Engine, config: File, tun: Boolean) {
         check(process?.isAlive != true) { "یک هسته از قبل فعال است" }
-        val home = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
-        val binary = installBundledCore(engine, home)
+        require(!tun || engine == Engine.CLASH) { "TUN فقط توسط Mihomo پشتیبانی می‌شود" }
+        val binary = installBundledCore(engine)
         val target = File(home, if (engine == Engine.XRAY) "config.json" else "config.yaml")
-        Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        if (engine == Engine.CLASH && tun) {
+            @Suppress("UNCHECKED_CAST")
+            val root = Yaml().load<MutableMap<String, Any?>>(config.readText())
+            @Suppress("UNCHECKED_CAST")
+            val tunConfig = (root["tun"] as? MutableMap<String, Any?>) ?: linkedMapOf<String, Any?>().also { root["tun"] = it }
+            tunConfig["enable"] = true
+            tunConfig.putIfAbsent("stack", "system")
+            tunConfig.putIfAbsent("auto-route", true)
+            tunConfig.putIfAbsent("strict-route", true)
+            target.writeText(Yaml().dump(root))
+            check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
+        } else {
+            Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
         val args = if (engine == Engine.XRAY) listOf(binary.absolutePath, "run", "-c", target.absolutePath)
             else listOf(binary.absolutePath, "-d", home.absolutePath, "-f", target.absolutePath)
         process = ProcessBuilder(args).directory(home).redirectErrorStream(true)
             .redirectOutput(File(home, "core.log")).start()
-        Thread.sleep(500)
-        check(process?.isAlive == true) { "هسته اجرا نشد؛ فایل .novax/core.log را بررسی کنید" }
+        Thread.sleep(700)
+        check(process?.isAlive == true) { "هسته اجرا نشد؛ فایل ${File(home, "core.log")} را بررسی کنید" }
+    }
+
+    fun enableSystemProxy(port: Int) {
+        require(port in 1..65535) { "پورت باید بین 1 و 65535 باشد" }
+        check(process?.isAlive == true) { "ابتدا هسته را اجرا کنید" }
+        if (!proxyBackup.exists()) {
+            val enable = registryValue("ProxyEnable") ?: "0"
+            val server = registryValue("ProxyServer") ?: ""
+            proxyBackup.writeText("$enable\n$server")
+        }
+        powershell("Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyEnable -Type DWord -Value 1; Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -Type String -Value '127.0.0.1:$port'; Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyOverride -Type String -Value '<local>';")
+        powershell("Add-Type -Namespace Win32 -Name Native -MemberDefinition '[DllImport(\"wininet.dll\",SetLastError=true)] public static extern bool InternetSetOption(IntPtr h,int o,IntPtr b,int l);'; [Win32.Native]::InternetSetOption([IntPtr]::Zero,39,[IntPtr]::Zero,0) | Out-Null; [Win32.Native]::InternetSetOption([IntPtr]::Zero,37,[IntPtr]::Zero,0) | Out-Null")
     }
 
     fun stop() {
         process?.let { running ->
             running.destroy()
-            if (!running.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) running.destroyForcibly()
+            if (!running.waitFor(3, TimeUnit.SECONDS)) running.destroyForcibly()
         }
         process = null
+        restoreSystemProxy()
+    }
+
+    private fun restoreSystemProxy() {
+        if (!proxyBackup.isFile) return
+        val values = proxyBackup.readLines()
+        if (values.isNotEmpty()) {
+            val enabled = values[0].toIntOrNull() ?: 0
+            val server = values.getOrElse(1) { "" }
+            powershell("Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyEnable -Type DWord -Value $enabled; if ('$server' -eq '') { Remove-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -ErrorAction SilentlyContinue } else { Set-ItemProperty -Path 'Registry::$proxyKey' -Name ProxyServer -Type String -Value '$server' }")
+        }
+        proxyBackup.delete()
+    }
+
+    private fun registryValue(name: String): String? {
+        val p = ProcessBuilder("reg.exe", "query", proxyKey, "/v", name).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor(3, TimeUnit.SECONDS)
+        return out.lineSequence().firstOrNull { it.contains(name) }?.trim()?.split(Regex("\\s+"))?.lastOrNull()
+    }
+
+    private fun isAdministrator(): Boolean = try {
+        val p = ProcessBuilder("powershell.exe", "-NoProfile", "-Command", "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)").start()
+        p.inputStream.bufferedReader().readText().trim().equals("True", true) && p.waitFor(5, TimeUnit.SECONDS)
+    } catch (_: Exception) { false }
+
+    private fun powershell(command: String) {
+        val p = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command).redirectErrorStream(true).start()
+        val output = p.inputStream.bufferedReader().readText()
+        check(p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0) { "تنظیم پراکسی Windows ناموفق بود: $output" }
     }
 }
