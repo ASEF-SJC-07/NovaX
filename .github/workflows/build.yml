@@ -46,11 +46,33 @@ jobs:
               || { rm -f app/src/main/assets/$f; echo "::warning::could not download $f"; }
           done
 
+      - name: Configure persistent release signing
+        env:
+          NOVAX_KEYSTORE_BASE64: ${{ secrets.NOVAX_KEYSTORE_BASE64 }}
+          NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
+          NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
+          NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
+        run: |
+          if [ -n "$NOVAX_KEYSTORE_BASE64" ]; then
+            test -n "$NOVAX_KEYSTORE_PASSWORD"
+            test -n "$NOVAX_KEY_ALIAS"
+            test -n "$NOVAX_KEY_PASSWORD"
+            echo "$NOVAX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/novax-release.jks"
+            echo "NOVAX_KEYSTORE_PATH=$RUNNER_TEMP/novax-release.jks" >> "$GITHUB_ENV"
+            echo "::notice::Persistent release signing is configured."
+          else
+            echo "::warning::Persistent signing secrets are not configured; this APK uses the temporary debug key and must not be used for long-term updates."
+          fi
+          
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
       - name: Build
+        env:
+          NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
+          NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
+          NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
 
       - uses: actions/upload-artifact@v4
