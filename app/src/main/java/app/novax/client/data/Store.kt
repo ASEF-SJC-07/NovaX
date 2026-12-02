@@ -9,8 +9,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.delay
-import kotlin.math.abs
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -177,11 +175,10 @@ object Store {
 
     // ---------- latency ----------
     /**
-     * Three independent probes per server. The median resists one-off spikes;
-     * jitter and packet loss expose unstable nodes that a single ping hides.
+     * One latency probe per server. A single result is shown immediately;
+     * jitter is unavailable from one sample, so it is intentionally not estimated.
      */
     suspend fun pingAll() = coroutineScope {
-        // Clear previous results so a new scan never displays stale quality data.
         pings.value = emptyMap()
         pingQuality.value = emptyMap()
         val st = settings.value
@@ -192,32 +189,25 @@ object Store {
         profiles.value.filter { it.type != "clash" }.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    val samples = mutableListOf<Long>()
-                    repeat(3) { index ->
-                        var ms = -1L
-                        if (real) {
-                            ms = runCatching {
-                                CoreBridge.measureDelay(
-                                    ConfigBuilder.build(p, st, dir, forTest = true),
-                                    st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
-                                )
-                            }.getOrDefault(-1)
-                        }
-                        if (!real || ms == -2L) {
-                            val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
-                            ms = tcpPing(host, p.port)
-                        }
-                        if (ms > 0) samples += ms
-                        if (index < 2) delay(250)
+                    val latency = if (real) {
+                        runCatching {
+                            CoreBridge.measureDelay(
+                                ConfigBuilder.build(p, st, dir, forTest = true),
+                                st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
+                            )
+                        }.getOrDefault(-1L)
+                    } else {
+                        val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
+                        tcpPing(host, p.port)
                     }
-
-                    val sorted = samples.sorted()
-                    val median = if (sorted.isEmpty()) -1L else sorted[sorted.size / 2]
-                    val jitter = if (samples.size < 2) -1L else
-                        samples.zipWithNext { a, b -> abs(a - b) }.average().toLong()
-                    val loss = ((3 - samples.size) * 100) / 3
-                    val quality = PingQuality(median, jitter, loss, samples.size)
-                    pings.update { it + (p.id to median) }
+                    val successful = latency > 0
+                    val quality = PingQuality(
+                        latencyMs = latency,
+                        jitterMs = -1L,
+                        packetLossPercent = if (successful) 0 else 100,
+                        successfulSamples = if (successful) 1 else 0,
+                    )
+                    pings.update { it + (p.id to latency) }
                     pingQuality.update { it + (p.id to quality) }
                 }
             }
