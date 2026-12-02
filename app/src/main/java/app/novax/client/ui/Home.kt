@@ -105,7 +105,10 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
                         selected?.name ?: stringResource(R.string.no_server),
                         color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (selected != null) Text("${selected.type} · ${selected.address}:${selected.port}", color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (selected != null) Text(
+                        if (selected.type == "clash") "Clash / Mihomo · YAML profile" else "${selected.type} · ${selected.address}:${selected.port}",
+                        color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 PingChip(selected?.let { pings[it.id] })
                 Icon(Icons.Rounded.ChevronRight, null, tint = TextLo)
