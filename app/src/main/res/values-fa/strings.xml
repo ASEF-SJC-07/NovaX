@@ -134,4 +134,12 @@
     <string name="bridge_udp">UDP از طریق پل</string>
     <string name="bridge_udp_desc">تماس صوتی/تصویری و بازی</string>
     <string name="bridge_domains">دامنه‌هایی که از پل برن</string>
+    <string name="radar_title">رادار هوشمند NovaX</string>
+    <string name="radar_desc">رتبه‌بندی با ۳ تست تأخیر، نوسان و ازدست‌رفتن بسته</string>
+    <string name="radar_running">در حال اسکن…</string>
+    <string name="radar_scan">اسکن</string>
+    <string name="radar_no_results">برای آزمایش همه سرورها و پیدا کردن پایدارترین مسیر لمس کن.</string>
+    <string name="radar_metrics">%1$d ms · نوسان ±%2$d ms · ازدست‌رفته %3$d%%</string>
+    <string name="radar_latency_only">%1$d ms · ازدست‌رفته %2$d%%</string>
+    <string name="radar_best">بهترین</string>
 </resources>
