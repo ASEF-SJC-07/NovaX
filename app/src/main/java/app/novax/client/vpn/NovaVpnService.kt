@@ -61,25 +61,39 @@ class NovaVpnService : VpnService() {
         try {
             cleanupCore()
             val st = Store.settings.value
-            if (st.autoBest) {
+            if (st.autoBest && Store.selectedProfile()?.type != "clash") {
                 if (Store.pings.value.isEmpty()) runCatching { withTimeout(15000) { Store.pingAll() } }
                 Store.bestProfile()?.let { Store.select(it.id) }
             }
             val profile = Store.selectedProfile() ?: error("No server selected")
-            CoreBridge.init(applicationContext)
-            val cfg = ConfigBuilder.build(profile, st, CoreBridge.assetsDir(this))
-            val pfd = buildTun(st) ?: error("VPN permission was revoked")
-            tun = pfd
-            coreFd = pfd.dup().detachFd()
-            currentCoroutineContext().ensureActive()
-            CoreBridge.start(cfg, coreFd)
+            val isMihomo = profile.type == "clash"
+            val pfd: ParcelFileDescriptor
+            if (isMihomo) {
+                MihomoBridge.init(applicationContext)
+                MihomoBridge.startTunContext(this)
+                pfd = buildTun(st, mihomo = true) ?: error("VPN permission was revoked")
+                tun = pfd
+                coreFd = pfd.dup().detachFd()
+                currentCoroutineContext().ensureActive()
+                MihomoBridge.loadProfile(profile.link)
+                MihomoBridge.startTun(coreFd, st.ipv6)
+                coreFd = -1
+            } else {
+                CoreBridge.init(applicationContext)
+                val cfg = ConfigBuilder.build(profile, st, CoreBridge.assetsDir(this))
+                pfd = buildTun(st, mihomo = false) ?: error("VPN permission was revoked")
+                tun = pfd
+                coreFd = pfd.dup().detachFd()
+                currentCoroutineContext().ensureActive()
+                CoreBridge.start(cfg, coreFd)
+            }
             Store.connectedSince.value = System.currentTimeMillis()
             Store.total.value = 0L to 0L
             Store.outboundTraffic.value = emptyMap()
             Store.vpn.value = VpnState.Connected
             retries = 0
             val label = if (st.bridgeOn && st.bridgeLink.isNotBlank()) "${profile.name} ⇄ bridge" else profile.name
-            startStats(label, st.notifSpeed, st.bridgeOn && st.bridgeLink.isNotBlank(), st.bridgeMode)
+            startStats(label, st.notifSpeed, st.bridgeOn && st.bridgeLink.isNotBlank(), st.bridgeMode, isMihomo)
         } catch (e: CancellationException) {
             cleanupCore(); throw e
         } catch (e: Throwable) {
@@ -96,10 +110,11 @@ class NovaVpnService : VpnService() {
         }
     }
 
-    private fun buildTun(st: AppSettings): ParcelFileDescriptor? {
+    private fun buildTun(st: AppSettings, mihomo: Boolean): ParcelFileDescriptor? {
         val b = Builder().setSession("NovaX").setMtu(st.mtu)
             .addAddress("10.10.14.1", 30).addRoute("0.0.0.0", 0)
-            .addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
+        if (mihomo) b.addDnsServer("10.10.14.2")
+        else b.addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
         if (st.ipv6) {
             b.addAddress("fd10:14::1", 126).addRoute("::", 0).addDnsServer("2606:4700:4700::1111")
         }
@@ -114,10 +129,11 @@ class NovaVpnService : VpnService() {
         return b.establish()
     }
 
-    private fun startStats(name: String, showSpeed: Boolean, bridgeEnabled: Boolean, bridgeMode: Int) {
+    private fun startStats(name: String, showSpeed: Boolean, bridgeEnabled: Boolean, bridgeMode: Int, mihomo: Boolean) {
         statsJob?.cancel()
         statsJob = scope.launch {
             val totals = mutableMapOf<String, Pair<Long, Long>>()
+            var lastMihomo = 0L to 0L
             val nm = getSystemService(NotificationManager::class.java)
             var lastSampleAt = SystemClock.elapsedRealtime()
             while (isActive) {
@@ -129,21 +145,31 @@ class NovaVpnService : VpnService() {
                 val sampledAt = SystemClock.elapsedRealtime()
                 val elapsedMs = (sampledAt - lastSampleAt).coerceAtLeast(1L)
                 lastSampleAt = sampledAt
-                val delta = CoreBridge.queryOutboundTrafficStats()
+                val delta: Map<String, Pair<Long, Long>>
+                val up: Long
+                val down: Long
+                if (mihomo) {
+                    val current = MihomoBridge.queryTrafficTotal()
+                    up = (current.first - lastMihomo.first).coerceAtLeast(0L)
+                    down = (current.second - lastMihomo.second).coerceAtLeast(0L)
+                    lastMihomo = current
+                    delta = emptyMap()
+                } else {
+                    delta = CoreBridge.queryOutboundTrafficStats()
+                    val proxyDelta = delta["proxy"] ?: (0L to 0L)
+                    val bridgeDelta = delta["bridge"] ?: (0L to 0L)
+                    val directDelta = delta["direct"] ?: (0L to 0L)
+                    // In chain mode bridge is the transport layer for proxy, so do not count it twice.
+                    up = proxyDelta.first + directDelta.first +
+                        if (bridgeEnabled && bridgeMode != 1) bridgeDelta.first else 0L
+                    down = proxyDelta.second + directDelta.second +
+                        if (bridgeEnabled && bridgeMode != 1) bridgeDelta.second else 0L
+                }
                 delta.forEach { (tag, bytes) ->
                     val old = totals[tag] ?: (0L to 0L)
                     totals[tag] = (old.first + bytes.first) to (old.second + bytes.second)
                 }
                 Store.outboundTraffic.value = totals.toMap()
-
-                val proxyDelta = delta["proxy"] ?: (0L to 0L)
-                val bridgeDelta = delta["bridge"] ?: (0L to 0L)
-                val directDelta = delta["direct"] ?: (0L to 0L)
-                // In chain mode bridge is the transport layer for proxy, so do not count it twice.
-                val up = proxyDelta.first + directDelta.first +
-                    if (bridgeEnabled && bridgeMode != 1) bridgeDelta.first else 0L
-                val down = proxyDelta.second + directDelta.second +
-                    if (bridgeEnabled && bridgeMode != 1) bridgeDelta.second else 0L
 
                 // Session totals use raw bytes; live speed is normalized by the measured sample interval.
                 val upSpeed = (up.toDouble() * 1000.0 / elapsedMs).toLong().coerceAtLeast(0L)
@@ -165,6 +191,7 @@ class NovaVpnService : VpnService() {
         statsJob?.cancel()
         statsJob = null
         CoreBridge.stop()
+        MihomoBridge.stop()
         runCatching { tun?.close() }
         tun = null
         val fd = coreFd
