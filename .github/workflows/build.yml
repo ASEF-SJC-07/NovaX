@@ -54,6 +54,7 @@ jobs:
         with:
           name: NovaX-Android-APKs
           path: app/build/outputs/apk/release/*.apk
+
   windows:
     runs-on: windows-latest
     steps:
@@ -62,6 +63,40 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Download official Xray and Mihomo Windows cores
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $coreDir = Join-Path $PWD "desktop/src/main/resources/cores"
+          New-Item -ItemType Directory -Force -Path $coreDir | Out-Null
+
+          $xrayRelease = Invoke-RestMethod "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
+          $xrayAsset = $xrayRelease.assets | Where-Object { $_.name -eq "Xray-windows-64.zip" } | Select-Object -First 1
+          if (-not $xrayAsset) { throw "Official Xray Windows x64 archive not found." }
+          $xrayZip = Join-Path $env:RUNNER_TEMP "xray.zip"
+          Invoke-WebRequest -Uri $xrayAsset.browser_download_url -OutFile $xrayZip
+          $xrayExtract = Join-Path $env:RUNNER_TEMP "xray"
+          Expand-Archive -Path $xrayZip -DestinationPath $xrayExtract -Force
+          $xrayExe = Get-ChildItem -Path $xrayExtract -Filter "xray.exe" -Recurse | Select-Object -First 1
+          if (-not $xrayExe) { throw "xray.exe missing from official archive." }
+          Copy-Item $xrayExe.FullName (Join-Path $coreDir "xray.exe") -Force
+          Get-ChildItem $xrayExtract -File | Where-Object { $_.Name -match "^(LICENSE|LICENSE\.txt|README\.md)$" } | Copy-Item -Destination $coreDir -Force
+
+          $mihomoRelease = Invoke-RestMethod "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
+          $mihomoAsset = $mihomoRelease.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v\d+-v.*\.zip$' } | Select-Object -First 1
+          if (-not $mihomoAsset) { throw "Official Mihomo Windows x64 archive not found." }
+          $mihomoZip = Join-Path $env:RUNNER_TEMP "mihomo.zip"
+          Invoke-WebRequest -Uri $mihomoAsset.browser_download_url -OutFile $mihomoZip
+          $mihomoExtract = Join-Path $env:RUNNER_TEMP "mihomo"
+          Expand-Archive -Path $mihomoZip -DestinationPath $mihomoExtract -Force
+          $mihomoExe = Get-ChildItem -Path $mihomoExtract -Filter "mihomo-windows-amd64.exe" -Recurse | Select-Object -First 1
+          if (-not $mihomoExe) { throw "Mihomo executable missing from official archive." }
+          Copy-Item $mihomoExe.FullName (Join-Path $coreDir "mihomo.exe") -Force
+          Get-ChildItem $mihomoExtract -File | Where-Object { $_.Name -match "^(LICENSE|LICENSE\.txt|README\.md|wintun\.dll)$" } | Copy-Item -Destination $coreDir -Force
+          if (-not (Test-Path (Join-Path $coreDir "wintun.dll"))) {
+            Write-Host "Mihomo archive has no bundled wintun.dll; TUN will require a later packaging step."
+          }
+          Get-ChildItem $coreDir | Select-Object Name,Length | Format-Table -AutoSize
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -73,6 +108,7 @@ jobs:
           path: |
             desktop/build/compose/binaries/main-release/exe/*.exe
             desktop/build/compose/binaries/main-release/msi/*.msi
+
   publish:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     needs: [android, windows]
