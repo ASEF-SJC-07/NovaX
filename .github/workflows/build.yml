@@ -1,5 +1,4 @@
-name: Build APK
-
+name: Build NovaX
 on:
   push:
     branches: [main, master]
@@ -7,45 +6,27 @@ on:
   pull_request:
     branches: [main, master]
   workflow_dispatch:
-
 permissions:
   contents: write
-
-# Keep only the newest build for each ref; every successful main build is published.
 concurrency:
   group: novax-release-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
-      - name: Download Xray core (libv2ray.aar)
+      - name: Download Android Xray core and geo assets
         run: |
-          mkdir -p app/libs
-          curl -fL --retry 3 -o app/libs/libv2ray.aar \
-            https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
-          unzip -l app/libs/libv2ray.aar | head -30
-          mkdir -p /tmp/aar && unzip -o -q app/libs/libv2ray.aar classes.jar -d /tmp/aar
-          echo "=== libv2ray public API (for debugging) ==="
-          javap -classpath /tmp/aar/classes.jar libv2ray.Libv2ray libv2ray.CoreController libv2ray.CoreCallbackHandler || true
-
-      - name: Download geoip / geosite (Iran rules)
-        run: |
-          mkdir -p app/src/main/assets
+          mkdir -p app/libs app/src/main/assets
+          curl -fL --retry 3 -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
           for f in geoip.dat geosite.dat; do
-            curl -fL --retry 3 -o app/src/main/assets/$f \
-              https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/$f \
-              || { rm -f app/src/main/assets/$f; echo "::warning::could not download $f"; }
+            curl -fL --retry 3 -o app/src/main/assets/$f https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/$f || { rm -f app/src/main/assets/$f; echo "::warning::could not download $f"; }
           done
-
       - name: Configure persistent release signing
         env:
           NOVAX_KEYSTORE_BASE64: ${{ secrets.NOVAX_KEYSTORE_BASE64 }}
@@ -54,39 +35,59 @@ jobs:
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
         run: |
           if [ -n "$NOVAX_KEYSTORE_BASE64" ]; then
-            test -n "$NOVAX_KEYSTORE_PASSWORD"
-            test -n "$NOVAX_KEY_ALIAS"
-            test -n "$NOVAX_KEY_PASSWORD"
+            test -n "$NOVAX_KEYSTORE_PASSWORD"; test -n "$NOVAX_KEY_ALIAS"; test -n "$NOVAX_KEY_PASSWORD"
             echo "$NOVAX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/novax-release.jks"
             echo "NOVAX_KEYSTORE_PATH=$RUNNER_TEMP/novax-release.jks" >> "$GITHUB_ENV"
-            echo "::notice::Persistent release signing is configured."
           else
-            echo "::error::Persistent signing secrets are required. Refusing to build an APK with a temporary debug key."
-            exit 1
+            echo "::error::Persistent signing secrets are required."; exit 1
           fi
-          
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-
-      - name: Build
+      - name: Build Android APKs
         env:
           NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
           NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
-        run: gradle assembleRelease --stacktrace
-
+        run: gradle :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: NovaX-apk
+          name: NovaX-Android-APKs
           path: app/build/outputs/apk/release/*.apk
-
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build Windows desktop packages
+        run: gradle :desktop:packageReleaseExe :desktop:packageReleaseMsi --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaX-Windows
+          path: |
+            desktop/build/compose/binaries/main-release/exe/*.exe
+            desktop/build/compose/binaries/main-release/msi/*.msi
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NovaX-*
+          merge-multiple: true
+          path: release-assets
       - name: Publish release
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.1.0-build.{0}', github.run_number) }}
-          name: NovaX ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.1.0-build.{0}', github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v0.0.1-build.{0}', github.run_number) }}
+          name: NovaX ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('0.0.1-build.{0}', github.run_number) }}
           generate_release_notes: true
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
-          files: app/build/outputs/apk/release/*.apk
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          files: release-assets/**
