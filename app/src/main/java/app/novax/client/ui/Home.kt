@@ -48,7 +48,9 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
     val st by Store.settings.collectAsStateWithLifecycle()
     val since by Store.connectedSince.collectAsStateWithLifecycle()
     val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
-    val radarRanking = Store.radarRanking(3)
+    val radarRanking = profiles.mapNotNull { profile ->
+        pingQuality[profile.id]?.takeIf { it.latencyMs > 0 }?.let { profile to it }
+    }.sortedBy { it.second.score }.take(3)
     val radarScope = rememberCoroutineScope()
     var radarRunning by remember { mutableStateOf(false) }
 
