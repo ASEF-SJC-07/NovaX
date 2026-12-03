@@ -26,6 +26,8 @@ object Store {
 
     val profiles = MutableStateFlow<List<Profile>>(emptyList())
     val subs = MutableStateFlow<List<Subscription>>(emptyList())
+    /** Live progress text of the free-configs run (testing 120 / 480 ...). */
+    val freeStatus = MutableStateFlow("")
     val expandedSubs = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val selectedId = MutableStateFlow<String?>(null)
     val settings = MutableStateFlow(AppSettings())
@@ -163,7 +165,33 @@ object Store {
         saveSubs(); saveProfiles()
     }
 
+    /** The built-in free configs group, created on first use. */
+    private fun freeSub(): Subscription =
+        subs.value.firstOrNull { it.url == FreeConfigs.SUB_URL }
+            ?: Subscription(UUID.randomUUID().toString(), FreeConfigs.SUB_NAME, FreeConfigs.SUB_URL)
+                .also { subs.value = subs.value + it; saveSubs() }
+
+    /** Fetches free configs from several public lists, tests them and replaces the group's contents. */
+    suspend fun refreshFree(): Int = withContext(Dispatchers.IO) {
+        val sub = freeSub()
+        val results = try {
+            FreeConfigs.fetchAndTest(appCtx, settings.value) { freeStatus.value = it }
+        } finally {
+            freeStatus.value = ""
+        }
+        if (results.isEmpty()) return@withContext 0
+        val parsed = results.map { it.first.copy(subId = sub.id) to it.second }
+        val oldLink = selectedProfile()?.link
+        profiles.value = profiles.value.filter { it.subId != sub.id } + parsed.map { it.first }
+        pings.update { it + parsed.associate { (p, ms) -> p.id to ms } }
+        val keep = profiles.value.firstOrNull { it.link == oldLink } ?: profiles.value.firstOrNull()
+        selectedId.value = keep?.id
+        saveProfiles()
+        parsed.size
+    }
+
     suspend fun refreshSub(sub: Subscription): Int = withContext(Dispatchers.IO) {
+        if (sub.url == FreeConfigs.SUB_URL) return@withContext refreshFree()
         val body = fetch(sub.url)
         val parsed = LinkParser.parseAny(body).map { it.copy(subId = sub.id) }
         if (parsed.isEmpty()) return@withContext 0
@@ -191,26 +219,30 @@ object Store {
         pings.value = emptyMap()
         pingQuality.value = emptyMap()
         val st = settings.value
-        val real = st.realPing && runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
+        val coreReal = runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
+        val real = st.realPing && coreReal
         val sem = Semaphore(if (real) 6 else 12)
+        // Mihomo / sing-box probes each start a short-lived process, so only a few run at once.
+        val externalSem = Semaphore(3)
+        val pingUrl = st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" }
         val clean = st.cleanIp.trim()
         val dir = CoreBridge.assetsDir(appCtx)
         profiles.value.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    // Whole-config profiles and UDP-only WireGuard have no TCP endpoint to probe:
-                    // leave them unmeasured instead of marking them failed.
-                    if (p.type == "clash" || p.type == "singbox" || (p.type == "wireguard" && !real)) return@withPermit
-                    val latency = if (real && p.type != "clash") {
-                        runCatching {
-                            CoreBridge.measureDelay(
-                                ConfigBuilder.build(p, st, dir, forTest = true),
-                                st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
-                            )
+                    // WireGuard is UDP: without the core's real-delay test there is nothing to measure.
+                    if (p.type == "wireguard" && !coreReal) return@withPermit
+                    val latency = when {
+                        // Whole Mihomo / sing-box profiles: measured through a short-lived process.
+                        p.type == "clash" -> externalSem.withPermit { MihomoBridge.probe(appCtx, p.link, dir, pingUrl) }
+                        p.type == "singbox" -> externalSem.withPermit { SingBoxBridge.probe(appCtx, p.link, pingUrl) }
+                        real || p.type == "wireguard" -> runCatching {
+                            CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), pingUrl)
                         }.getOrDefault(-1L)
-                    } else {
-                        val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
-                        tcpPing(host, p.port)
+                        else -> {
+                            val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
+                            tcpPing(host, p.port)
+                        }
                     }
                     val successful = latency > 0
                     val quality = PingQuality(

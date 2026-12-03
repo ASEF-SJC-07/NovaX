@@ -149,4 +149,12 @@
     <string name="wg_address">آدرس اینترفیس</string>
     <string name="wg_public_key">کلید عمومی peer</string>
     <string name="wg_psk">کلید Preshared (اختیاری)</string>
+    <string name="free_configs">کانفیگ رایگان (جدید)</string>
+    <string name="free_intro">کانفیگ‌های رایگان عمومی را از چند منبع جمع می‌کند، آن‌ها را تست می‌کند و سریع‌ترین‌های سالم را به گروه «کانفیگ رایگان» اضافه می‌کند. ممکن است یکی دو دقیقه طول بکشد.</string>
+    <string name="free_warning">سرورهای رایگان را افراد ناشناس اداره می‌کنند و می‌توانند ترافیکی را که سرتاسر رمزنگاری نشده ببینند یا تغییر دهند. هنگام استفاده از آن‌ها وارد حساب‌های مهم و بانکی نشوید.</string>
+    <string name="free_start">پیدا کردن و تست</string>
+    <string name="free_fetching">در حال دریافت از %1$d منبع...</string>
+    <string name="free_testing">%1$d از %2$d تست شد · %3$d سالم</string>
+    <string name="free_added_n">%1$d کانفیگ رایگان سالم اضافه شد</string>
+    <string name="free_none">کانفیگ رایگان سالمی پیدا نشد. اتصال را بررسی کنید و دوباره امتحان کنید.</string>
 </resources>

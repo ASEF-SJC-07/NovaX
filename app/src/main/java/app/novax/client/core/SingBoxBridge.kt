@@ -126,6 +126,32 @@ object SingBoxBridge {
         throw IllegalStateException("sing-box در ۳۰ ثانیه آماده نشد: $log")
     }
 
+    /**
+     * One-off latency probe: its own process, ports and working directory, so it never touches
+     * the live tunnel. Returns ms, or -1 if the profile cannot reach [url].
+     */
+    fun probe(context: Context, rawJson: String, url: String): Long {
+        val exe = File(context.applicationInfo.nativeLibraryDir, "libsingbox.so")
+        if (!exe.exists()) return -1
+        val dir = File(context.cacheDir, "probe-" + UUID.randomUUID()).apply { mkdirs() }
+        var p: Process? = null
+        return try {
+            val mixed = ProbeSupport.freePort()
+            val ctl = ProbeSupport.freePort()
+            val config = File(dir, "config.json")
+            config.writeText(prepareConfig(rawJson, mixed, ctl, UUID.randomUUID().toString(), usesModernDns(exe)))
+            p = ProcessBuilder(exe.absolutePath, "run", "-c", config.absolutePath, "-D", dir.absolutePath)
+                .redirectErrorStream(true).start()
+            ProbeSupport.drain(p)
+            if (!ProbeSupport.waitForPort(p, mixed, 15_000)) -1L else ProbeSupport.delayViaSocks(mixed, url)
+        } catch (_: Throwable) {
+            -1L
+        } finally {
+            runCatching { p?.destroyForcibly() }
+            runCatching { dir.deleteRecursively() }
+        }
+    }
+
     private fun recentLog(): String =
         synchronized(tail) { tail.toList() }.takeLast(6).joinToString(" | ").ifBlank { "بدون خروجی" }
 

@@ -123,6 +123,42 @@ object MihomoBridge {
         throw IllegalStateException("Mihomo در ۴۰ ثانیه آماده نشد: $log")
     }
 
+    /**
+     * One-off latency probe: its own process, ports and working directory, so it never touches
+     * the live tunnel. Returns ms, or -1 if the profile cannot reach [url].
+     */
+    fun probe(context: Context, rawYaml: String, geoDir: File, url: String): Long {
+        val exe = File(context.applicationInfo.nativeLibraryDir, "libmihomo.so")
+        if (!exe.exists()) return -1
+        val dir = File(context.cacheDir, "probe-" + UUID.randomUUID()).apply { mkdirs() }
+        var p: Process? = null
+        return try {
+            var useLocalGeo = false
+            val geoip = File(geoDir, "geoip.dat")
+            val geosite = File(geoDir, "geosite.dat")
+            if (geoip.exists() && geosite.exists()) {
+                runCatching {
+                    android.system.Os.symlink(geoip.absolutePath, File(dir, "geoip.dat").absolutePath)
+                    android.system.Os.symlink(geosite.absolutePath, File(dir, "geosite.dat").absolutePath)
+                    useLocalGeo = true
+                }
+            }
+            val mixed = ProbeSupport.freePort()
+            val ctl = ProbeSupport.freePort()
+            val config = File(dir, "config.yaml")
+            config.writeText(prepareConfig(rawYaml, mixed, ctl, UUID.randomUUID().toString(), useLocalGeo))
+            p = ProcessBuilder(exe.absolutePath, "-d", dir.absolutePath, "-f", config.absolutePath)
+                .redirectErrorStream(true).start()
+            ProbeSupport.drain(p)
+            if (!ProbeSupport.waitForPort(p, mixed, 20_000)) -1L else ProbeSupport.delayViaSocks(mixed, url)
+        } catch (_: Throwable) {
+            -1L
+        } finally {
+            runCatching { p?.destroyForcibly() }
+            runCatching { dir.deleteRecursively() }
+        }
+    }
+
     private fun recentLog(): String =
         synchronized(tail) { tail.toList() }.takeLast(6).joinToString(" | ").ifBlank { "بدون خروجی" }
 

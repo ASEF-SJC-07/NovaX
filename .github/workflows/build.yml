@@ -219,6 +219,43 @@ jobs:
             Write-Host "Mihomo archive has no bundled wintun.dll; TUN will require a later packaging step."
           }
           Get-ChildItem $coreDir | Select-Object Name,Length | Format-Table -AutoSize
+      - name: Download official sing-box Windows core
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Leave empty for the newest stable release; set a tag (e.g. v1.12.0) to pin the version.
+          SINGBOX_TAG: ""
+          # SHA-256 of the downloaded zip. Empty = not pinned yet: copy the value from this step's log.
+          SINGBOX_SHA256: ""
+        run: |
+          $ErrorActionPreference = "Stop"
+          $coreDir = Join-Path $PWD "desktop/src/main/resources/cores"
+          New-Item -ItemType Directory -Force -Path $coreDir | Out-Null
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "novax-ci" }
+          if ($env:SINGBOX_TAG) { $api = "https://api.github.com/repos/SagerNet/sing-box/releases/tags/$($env:SINGBOX_TAG)" }
+          else { $api = "https://api.github.com/repos/SagerNet/sing-box/releases/latest" }
+          $rel = Invoke-RestMethod -Uri $api -Headers $headers
+          Write-Host "sing-box release: $($rel.tag_name)"
+          $asset = $rel.assets | Where-Object { $_.name -match '^sing-box-[0-9.]+-windows-amd64\.zip$' } | Select-Object -First 1
+          if (-not $asset) {
+            $rel.assets | ForEach-Object { Write-Host $_.name }
+            throw "No sing-box windows-amd64 asset found."
+          }
+          $zip = Join-Path $env:RUNNER_TEMP "singbox.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "$($asset.name) sha256 $hash"
+          if ($env:SINGBOX_SHA256) {
+            if ($hash -ne $env:SINGBOX_SHA256.ToLowerInvariant()) { throw "sing-box SHA-256 mismatch." }
+          } else {
+            Write-Host "::warning::sing-box Windows core is not hash-pinned. Set SINGBOX_SHA256 to $hash in the workflow."
+          }
+          $extract = Join-Path $env:RUNNER_TEMP "singbox"
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $exe = Get-ChildItem -Path $extract -Filter "sing-box.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "sing-box.exe missing from official archive." }
+          Copy-Item $exe.FullName (Join-Path $coreDir "sing-box.exe") -Force
+          Get-ChildItem $coreDir | Select-Object Name,Length | Format-Table -AutoSize
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"

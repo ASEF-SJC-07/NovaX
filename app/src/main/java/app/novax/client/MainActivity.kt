@@ -3,6 +3,7 @@ package app.novax.client
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +18,10 @@ import app.novax.client.data.Store
 import app.novax.client.ui.NovaApp
 import app.novax.client.ui.NovaTheme
 import app.novax.client.vpn.NovaVpnService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
 
 class MainActivity : ComponentActivity() {
 
@@ -45,9 +50,59 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /** Reads a shared/opened file (max 2 MB) as text; null if it is unreadable or too large. */
+    private fun readUri(uri: Uri): String? = runCatching {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > 2_000_000) return@use null
+                out.write(buf, 0, n)
+            }
+            String(out.toByteArray(), Charsets.UTF_8).removePrefix("\uFEFF")
+        }
+    }.getOrNull()
+
+    /** Handles links, "Open with" files and shared text/files. */
     private fun handleIntent(i: Intent?) {
-        val data = i?.dataString ?: return
-        val n = Store.importText(data)
+        if (i == null) return
+        val texts = mutableListOf<String>()
+        var subscriptionUrl: String? = null
+        when (i.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = i.data ?: return
+                when (uri.scheme?.lowercase()) {
+                    "content", "file" -> readUri(uri)?.let { texts += it }
+                    // clash://install-config?url=... and sing-box://import-remote-profile?url=...
+                    "clash", "sing-box" -> subscriptionUrl = uri.getQueryParameter("url")
+                    else -> texts += uri.toString()
+                }
+            }
+            Intent.ACTION_SEND -> {
+                i.getStringExtra(Intent.EXTRA_TEXT)?.let { texts += it }
+                @Suppress("DEPRECATION")
+                val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else i.getParcelableExtra(Intent.EXTRA_STREAM)
+                stream?.let { readUri(it) }?.let { texts += it }
+            }
+            else -> return
+        }
+        // Handled once: a rotation re-delivers the same intent.
+        i.action = null
+        i.data = null
+
+        val url = subscriptionUrl
+        if (!url.isNullOrBlank() && url.startsWith("http", true)) {
+            val sub = Store.addSub("", url)
+            Toast.makeText(this, R.string.add_subscription, Toast.LENGTH_SHORT).show()
+            MainScope().launch(Dispatchers.IO) { runCatching { Store.refreshSub(sub) } }
+            return
+        }
+        val n = if (texts.isEmpty()) 0 else Store.importText(texts.joinToString("\n"))
         Toast.makeText(this, if (n > 0) getString(R.string.imported_n, n) else getString(R.string.nothing_imported), Toast.LENGTH_SHORT).show()
     }
 

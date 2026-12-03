@@ -54,6 +54,7 @@ fun ServersScreen() {
     var menu by remember { mutableStateOf(false) }
     var subDialog by remember { mutableStateOf(false) }
     var wgDialog by remember { mutableStateOf(false) }
+    var freeDialog by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var busySub by remember { mutableStateOf<String?>(null) }
     var busyAll by remember { mutableStateOf(false) }
@@ -145,6 +146,10 @@ fun ServersScreen() {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Add, null, tint = TextHi) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.free_configs), color = Mint) },
+                        leadingIcon = { Icon(Icons.Rounded.CardGiftcard, null, tint = Mint) },
+                        onClick = { menu = false; freeDialog = true })
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.paste_clipboard)) },
                         leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
@@ -254,6 +259,41 @@ fun ServersScreen() {
                 }
             }
         }
+    }
+
+    if (freeDialog) {
+        val status by Store.freeStatus.collectAsStateWithLifecycle()
+        var running by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!running) freeDialog = false },
+            containerColor = Color(0xFF141A2E),
+            title = { Text(stringResource(R.string.free_configs), color = TextHi) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.free_intro), color = TextLo, fontSize = 13.sp)
+                    Text(stringResource(R.string.free_warning), color = Amber, fontSize = 13.sp)
+                    if (running) Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(status.ifBlank { "..." }, color = TextHi, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !running, onClick = {
+                    running = true
+                    scope.launch {
+                        val n = try { Store.refreshFree() } catch (_: Exception) { 0 }
+                        running = false
+                        freeDialog = false
+                        toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
+                    }
+                }) { Text(stringResource(R.string.free_start), color = Cyan) }
+            },
+            dismissButton = {
+                TextButton(enabled = !running, onClick = { freeDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) }
+            },
+        )
     }
 
     if (wgDialog) {

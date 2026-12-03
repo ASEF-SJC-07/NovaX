@@ -149,4 +149,12 @@
     <string name="wg_address">Interface address</string>
     <string name="wg_public_key">Peer public key</string>
     <string name="wg_psk">Preshared key (optional)</string>
+    <string name="free_configs">Free configs (new)</string>
+    <string name="free_intro">Collects public free configs from several community lists, tests them and adds the fastest working ones to a Free configs group. It can take a minute or two.</string>
+    <string name="free_warning">Free servers are run by strangers. They can see or alter traffic that is not encrypted end to end, so avoid logging in to important accounts or banking while using them.</string>
+    <string name="free_start">Find and test</string>
+    <string name="free_fetching">Fetching from %1$d sources...</string>
+    <string name="free_testing">Tested %1$d / %2$d · %3$d working</string>
+    <string name="free_added_n">%1$d working free config(s) added</string>
+    <string name="free_none">No working free config was found. Check your connection and try again.</string>
 </resources>
