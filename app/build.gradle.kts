@@ -10,6 +10,15 @@ val releaseKeystorePassword = providers.environmentVariable("NOVAX_KEYSTORE_PASS
 val releaseKeyAlias = providers.environmentVariable("NOVAX_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("NOVAX_KEY_PASSWORD").orNull
 
+// Release signing is mandatory only when all four values are present (the official CI always
+// provides them; the workflow fails there if they are missing). Forks without the secrets get a
+// debug-signed, test-only APK instead of a build failure.
+val hasReleaseSigning = listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { !it.isNullOrBlank() }
+if (!hasReleaseSigning) {
+    logger.warn("NovaX: release signing secrets not set; release builds use the debug key (test only).")
+}
+
 val verifyReleaseSigning by tasks.registering {
     group = "verification"
     description = "Validates the permanent NovaX release keystore and signing key."
@@ -47,7 +56,7 @@ val verifyReleaseSigning by tasks.registering {
 tasks.configureEach {
     if (name.startsWith("assemble", ignoreCase = true) ||
         name.startsWith("bundle", ignoreCase = true)) {
-        if (name.contains("Release", ignoreCase = true)) {
+        if (hasReleaseSigning && name.contains("Release", ignoreCase = true)) {
             dependsOn(verifyReleaseSigning)
         }
     }
@@ -78,21 +87,23 @@ android {
     }
 
     signingConfigs {
-        create("stableRelease") {
-            if (!releaseKeystorePath.isNullOrBlank()) {
-                storeFile = file(releaseKeystorePath)
+        if (hasReleaseSigning) {
+            create("stableRelease") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
-            storePassword = releaseKeystorePassword
-            keyAlias = releaseKeyAlias
-            keyPassword = releaseKeyPassword
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Release builds are always signed with the permanent key. There is no debug fallback.
-            signingConfig = signingConfigs.getByName("stableRelease")
+            // With the secrets present, release builds use the permanent key. Without them (forks)
+            // the APK is debug-signed and only suitable for testing.
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("stableRelease")
+                else signingConfigs.getByName("debug")
         }
     }
 

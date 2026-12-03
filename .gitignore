@@ -4,3 +4,11 @@ local.properties
 *.iml
 .idea/
 app/libs/*.aar
+
+# secrets and downloaded binaries must never be committed
+*.jks
+*.keystore
+*.apk
+app/src/main/jniLibs/
+app/src/main/assets/geoip.dat
+app/src/main/assets/geosite.dat

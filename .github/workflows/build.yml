@@ -41,6 +41,9 @@ jobs:
           from pathlib import Path
 
           assets = {a["name"]: a["browser_download_url"] for a in json.load(open("mihomo-release.json"))["assets"]}
+          # SHA-256 of each downloaded .gz. Empty = not pinned yet: copy the value from the
+          # build log ("... sha256 <hash>") into here so a swapped upstream file fails the build.
+          PINNED = {"arm64-v8a": "", "armeabi-v7a": "", "x86_64": ""}
           # ABI -> substring that identifies the official Android build for it
           wanted = {"arm64-v8a": "android-arm64", "armeabi-v7a": "android-armv7", "x86_64": "android-amd64"}
           for abi, token in wanted.items():
@@ -49,6 +52,12 @@ jobs:
                   raise SystemExit(f"No Mihomo asset for {abi}. Available: {sorted(assets)}")
               name = names[0]
               raw = urllib.request.urlopen(urllib.request.Request(assets[name])).read()
+              digest = hashlib.sha256(raw).hexdigest()
+              if PINNED.get(abi):
+                  if digest != PINNED[abi]:
+                      raise SystemExit(f"{name}: SHA-256 mismatch (expected {PINNED[abi]}, got {digest})")
+              else:
+                  print(f"::warning::Mihomo {abi} is not hash-pinned. Set PINNED['{abi}'] = '{digest}' in the workflow.")
               exe = gzip.decompress(raw)
               if exe[:4] != b"\x7fELF":
                   raise SystemExit(f"{name} is not an ELF executable")
@@ -56,20 +65,26 @@ jobs:
               out.parent.mkdir(parents=True, exist_ok=True)
               out.write_bytes(exe)
               out.chmod(0o755)
-              print(abi, "<-", name, "sha256", hashlib.sha256(raw).hexdigest())
+              print(abi, "<-", name, "sha256", digest)
           PY
-      - name: Configure persistent release signing
+      - name: Configure release signing
         env:
           NOVAX_KEYSTORE_BASE64: ${{ secrets.NOVAX_KEYSTORE_BASE64 }}
           NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
           NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
+          # The official repository must always sign with the permanent key.
+          REQUIRE_SIGNING: ${{ github.repository_owner == 'ASEF-SJC-07' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
           set -euo pipefail
-          test -n "$NOVAX_KEYSTORE_BASE64" || { echo "::error::NOVAX_KEYSTORE_BASE64 is required."; exit 1; }
-          test -n "$NOVAX_KEYSTORE_PASSWORD" || { echo "::error::NOVAX_KEYSTORE_PASSWORD is required."; exit 1; }
-          test -n "$NOVAX_KEY_ALIAS" || { echo "::error::NOVAX_KEY_ALIAS is required."; exit 1; }
-          test -n "$NOVAX_KEY_PASSWORD" || { echo "::error::NOVAX_KEY_PASSWORD is required."; exit 1; }
+          if [ -z "${NOVAX_KEYSTORE_BASE64:-}" ] || [ -z "${NOVAX_KEYSTORE_PASSWORD:-}" ] || [ -z "${NOVAX_KEY_ALIAS:-}" ] || [ -z "${NOVAX_KEY_PASSWORD:-}" ]; then
+            if [ "$REQUIRE_SIGNING" = "true" ]; then
+              echo "::error::Release signing secrets are required for this repository (NOVAX_KEYSTORE_BASE64, NOVAX_KEYSTORE_PASSWORD, NOVAX_KEY_ALIAS, NOVAX_KEY_PASSWORD)."
+              exit 1
+            fi
+            echo "::warning::Signing secrets are not available (fork or pull request). Building with the debug key: test-only APK that cannot update an official install."
+            exit 0
+          fi
           echo "$NOVAX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/novax-release.jks"
           test -s "$RUNNER_TEMP/novax-release.jks" || { echo "::error::Decoded release keystore is empty."; exit 1; }
           echo "NOVAX_KEYSTORE_PATH=$RUNNER_TEMP/novax-release.jks" >> "$GITHUB_ENV"
@@ -86,6 +101,7 @@ jobs:
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace
       - name: Verify APK signatures against persistent release certificate
+        if: env.NOVAX_KEYSTORE_PATH != ''
         env:
           NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
           NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
