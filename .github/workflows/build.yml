@@ -102,7 +102,7 @@ jobs:
           test -x "$APKSIGNER" || { echo "::error::Android apksigner was not found."; exit 1; }
           EXPECTED="$(keytool -exportcert -alias "$NOVAX_KEY_ALIAS" -keystore "$NOVAX_KEYSTORE_PATH" -storepass "$NOVAX_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
           for apk in app/build/outputs/apk/release/*.apk; do
-            "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apksigner.txt"
+            "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apksigner.txt" 2>&1
             ACTUAL="$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/apksigner.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             test -n "$ACTUAL" || { echo "::error::No APK signer certificate found in $apk."; exit 1; }
             test "$ACTUAL" = "$EXPECTED" || { echo "::error::APK signing certificate mismatch: $apk."; exit 1; }
