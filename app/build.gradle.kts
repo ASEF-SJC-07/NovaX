@@ -1,6 +1,56 @@
+import java.security.KeyStore
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val releaseKeystorePath = providers.environmentVariable("NOVAX_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("NOVAX_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("NOVAX_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("NOVAX_KEY_PASSWORD").orNull
+
+val verifyReleaseSigning by tasks.registering {
+    group = "verification"
+    description = "Validates the permanent NovaX release keystore and signing key."
+    doLast {
+        fun required(name: String, value: String?): String =
+            value?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("Permanent release signing is required: $name is missing.")
+
+        val path = required("NOVAX_KEYSTORE_PATH", releaseKeystorePath)
+        val storePassword = required("NOVAX_KEYSTORE_PASSWORD", releaseKeystorePassword)
+        val alias = required("NOVAX_KEY_ALIAS", releaseKeyAlias)
+        val keyPassword = required("NOVAX_KEY_PASSWORD", releaseKeyPassword)
+        val keystoreFile = file(path)
+        if (!keystoreFile.isFile || keystoreFile.length() == 0L) {
+            throw GradleException("Permanent release keystore does not exist or is empty.")
+        }
+
+        val keyStore: KeyStore = listOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
+            runCatching {
+                KeyStore.getInstance(type).also { candidate ->
+                    keystoreFile.inputStream().use { candidate.load(it, storePassword.toCharArray()) }
+                }
+            }.getOrNull()
+        } ?: throw GradleException("The permanent release keystore could not be opened as JKS or PKCS12.")
+        if (!keyStore.containsAlias(alias) || !keyStore.isKeyEntry(alias)) {
+            throw GradleException("The configured release key alias is missing or is not a private-key entry.")
+        }
+        if (keyStore.getKey(alias, keyPassword.toCharArray()) == null) {
+            throw GradleException("The configured release key password could not unlock the key.")
+        }
+        logger.lifecycle("Permanent release signing validated (alias: $alias).")
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("assemble", ignoreCase = true) ||
+        name.startsWith("bundle", ignoreCase = true)) {
+        if (name.contains("Release", ignoreCase = true)) {
+            dependsOn(verifyReleaseSigning)
+        }
+    }
 }
 
 android {
@@ -27,11 +77,22 @@ android {
         }
     }
 
+    signingConfigs {
+        create("stableRelease") {
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                storeFile = file(releaseKeystorePath)
+            }
+            storePassword = releaseKeystorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK is installable straight from CI.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release builds are always signed with the permanent key. There is no debug fallback.
+            signingConfig = signingConfigs.getByName("stableRelease")
         }
     }
 

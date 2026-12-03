@@ -29,6 +29,7 @@ object Store {
     val selectedId = MutableStateFlow<String?>(null)
     val settings = MutableStateFlow(AppSettings())
     val pings = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val pingQuality = MutableStateFlow<Map<String, PingQuality>>(emptyMap())
 
     val vpn = MutableStateFlow<VpnState>(VpnState.Disconnected)
     val speed = MutableStateFlow(0L to 0L)       // up, down  (bytes/s)
@@ -43,8 +44,13 @@ object Store {
         if (!byPing || p.isEmpty()) list else list.sortedBy { pingKey(p[it.id]) }
 
     fun bestProfile(): Profile? = profiles.value
-        .filter { (pings.value[it.id] ?: -1) > 0 }
-        .minByOrNull { pings.value[it.id]!! }
+        .filter { (pingQuality.value[it.id]?.latencyMs ?: pings.value[it.id] ?: -1) > 0 }
+        .minByOrNull { pingQuality.value[it.id]?.score ?: (pings.value[it.id] ?: Long.MAX_VALUE).toDouble() }
+
+    fun radarRanking(limit: Int = 3): List<Pair<Profile, PingQuality>> =
+        profiles.value.mapNotNull { profile ->
+            pingQuality.value[profile.id]?.takeIf { it.latencyMs > 0 }?.let { profile to it }
+        }.sortedBy { it.second.score }.take(limit)
 
     fun findProfile(id: String?): Profile? = profiles.value.firstOrNull { it.id == id }
 
@@ -76,7 +82,29 @@ object Store {
         profiles.value = loadProfiles()
         subs.value = loadSubs()
         selectedId.value = sp.getString("selected", null)
+        migrateFragmentDefault()
         settings.value = loadSettings()
+    }
+
+    /**
+     * One-time settings migration: keep the Fragment TLS control available,
+     * but start it disabled for existing installations as well as fresh ones.
+     * Other saved settings are preserved.
+     */
+    private fun migrateFragmentDefault() {
+        val migrationKey = "migration_fragment_default_off_v1"
+        if (sp.getBoolean(migrationKey, false)) return
+
+        val json = try {
+            JSONObject(sp.getString("settings", "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        json.put("fragment", false)
+        sp.edit()
+            .putString("settings", json.toString())
+            .putBoolean(migrationKey, true)
+            .apply()
     }
 
     // ---------- selection ----------
@@ -146,7 +174,13 @@ object Store {
     }
 
     // ---------- latency ----------
+    /**
+     * One latency probe per server. A single result is shown immediately;
+     * jitter is unavailable from one sample, so it is intentionally not estimated.
+     */
     suspend fun pingAll() = coroutineScope {
+        pings.value = emptyMap()
+        pingQuality.value = emptyMap()
         val st = settings.value
         val real = st.realPing && runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
         val sem = Semaphore(if (real) 6 else 12)
@@ -155,17 +189,26 @@ object Store {
         profiles.value.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    var ms = -1L
-                    if (real) {
-                        ms = runCatching {
-                            CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" })
-                        }.getOrDefault(-1)
-                    }
-                    if (!real || ms == -2L) {
+                    val latency = if (real && p.type != "clash") {
+                        runCatching {
+                            CoreBridge.measureDelay(
+                                ConfigBuilder.build(p, st, dir, forTest = true),
+                                st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
+                            )
+                        }.getOrDefault(-1L)
+                    } else {
                         val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
-                        ms = tcpPing(host, p.port)
+                        tcpPing(host, p.port)
                     }
-                    pings.update { it + (p.id to ms) }
+                    val successful = latency > 0
+                    val quality = PingQuality(
+                        latencyMs = latency,
+                        jitterMs = -1L,
+                        packetLossPercent = if (successful) 0 else 100,
+                        successfulSamples = if (successful) 1 else 0,
+                    )
+                    pings.update { it + (p.id to latency) }
+                    pingQuality.update { it + (p.id to quality) }
                 }
             }
         }.awaitAll()

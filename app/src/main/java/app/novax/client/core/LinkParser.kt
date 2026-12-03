@@ -26,15 +26,34 @@ object LinkParser {
         val t = text.trim()
         if (t.isEmpty()) return emptyList()
         if (t.startsWith("{") || t.startsWith("[")) return parseJson(t)
+        parseClashProfile(t)?.let { return listOf(it) }
         parseClashYaml(t).takeIf { it.isNotEmpty() }?.let { return it }
         val direct = t.lines().mapNotNull { parseLine(it) }
         if (direct.isNotEmpty()) return direct
         val decoded = runCatching { b64(t) }.getOrNull() ?: return emptyList()
         val d = decoded.trim()
         if (d.startsWith("{") || d.startsWith("[")) return parseJson(d)
+        parseClashProfile(d)?.let { return listOf(it) }
         parseClashYaml(d).takeIf { it.isNotEmpty() }?.let { return it }
         return d.lines().mapNotNull { parseLine(it) }
     }
+
+    /** Preserve complete Clash documents so groups, rules, providers and DNS reach Mihomo unchanged. */
+    private fun parseClashProfile(text: String): Profile? = runCatching {
+        val yaml = Yaml(SafeConstructor(LoaderOptions()))
+        val root = yaml.load<Any>(text) as? Map<*, *> ?: return null
+        val proxies = root["proxies"] as? List<*>
+        val groups = root["proxy-groups"] as? List<*>
+        if (proxies == null || proxies.isEmpty() || groups == null) return null
+        Profile(
+            id = UUID.randomUUID().toString(),
+            name = root["name"]?.toString()?.takeIf { it.isNotBlank() } ?: "Clash / Mihomo",
+            link = text,
+            type = "clash",
+            address = "Mihomo",
+            port = 0,
+        )
+    }.getOrNull()
 
     /**
      * Imports Clash/Mihomo YAML proxy lists. Nodes are converted to share links so the
