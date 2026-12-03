@@ -103,9 +103,15 @@ jobs:
           EXPECTED="$(keytool -exportcert -alias "$NOVAX_KEY_ALIAS" -keystore "$NOVAX_KEYSTORE_PATH" -storepass "$NOVAX_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
           for apk in app/build/outputs/apk/release/*.apk; do
             "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apksigner.txt" 2>&1
-            ACTUAL="$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/apksigner.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-            test -n "$ACTUAL" || { echo "::error::No APK signer certificate found in $apk."; exit 1; }
-            test "$ACTUAL" = "$EXPECTED" || { echo "::error::APK signing certificate mismatch: $apk."; exit 1; }
+            # apksigner output wording can vary across Android build-tools versions.
+            # Extract the SHA-256 fingerprint itself rather than depending on a full label.
+            ACTUAL="$(grep -i 'SHA-256' "$RUNNER_TEMP/apksigner.txt" | grep -Eo '([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}|[[:xdigit:]]{64}' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]' || true)"
+            if [ -z "$ACTUAL" ]; then
+              echo "::error::Could not parse APK signer SHA-256 fingerprint for $(basename "$apk"). apksigner output follows:"
+              cat "$RUNNER_TEMP/apksigner.txt"
+              exit 1
+            fi
+            test "$ACTUAL" = "$EXPECTED" || { echo "::error::APK signing certificate mismatch: $(basename "$apk")."; exit 1; }
             echo "APK signature and persistent certificate match: $(basename "$apk")"
           done
       - uses: actions/upload-artifact@v4
