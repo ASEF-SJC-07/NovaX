@@ -94,7 +94,7 @@
     <string name="auto_best">انتخاب خودکار بهترین سرور</string>
     <string name="auto_best_desc">هر بار موقع اتصال کم‌پینگ‌ترین سرور رو انتخاب می‌کنه</string>
     <string name="real_ping">تست پینگ واقعی</string>
-    <string name="real_ping_desc">تست از داخل هسته (مثل v2rayNG). خاموش = فقط TCP</string>
+    <string name="real_ping_desc">تست از داخل هسته انجام می‌شود. در حالت خاموش، فقط اتصال TCP سنجیده می‌شود.</string>
     <string name="ping_url">آدرس تست پینگ</string>
     <string name="notif_speed">نمایش سرعت در اعلان</string>
     <string name="log_level">سطح لاگ</string>
