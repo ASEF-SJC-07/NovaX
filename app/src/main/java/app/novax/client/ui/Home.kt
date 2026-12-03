@@ -77,7 +77,7 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
         ConnectButton(s, onToggle)
         Spacer(Modifier.height(8.dp))
 
-        Text(statusText, color = statusColor, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(statusText, color = statusColor, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 8, overflow = TextOverflow.Ellipsis)
         if (s is VpnState.Connected) {
             Spacer(Modifier.height(2.dp))
             Text(fmtDuration(now - since), color = TextLo, fontSize = 15.sp)

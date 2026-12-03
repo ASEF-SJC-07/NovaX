@@ -108,9 +108,22 @@ class NovaVpnService : VpnService() {
                 delay(1500)
                 if (!stopping) { connect(); return }
             }
-            Store.vpn.value = VpnState.Error(e.message ?: e.javaClass.simpleName)
+            Store.vpn.value = VpnState.Error(describeFailure(e, Store.selectedProfile()?.type == "clash"))
             finish()
         }
+    }
+
+    /** Full cause chain so the Home screen shows what actually failed instead of a bare class name. */
+    private fun describeFailure(e: Throwable, mihomo: Boolean): String {
+        val chain = generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(4).toList()
+        val text = chain.joinToString(" ← ") { t ->
+            val m = t.message?.takeIf { it.isNotBlank() }
+            if (m != null) "${t.javaClass.simpleName}: $m" else t.javaClass.simpleName
+        }
+        val nativeMissing = chain.any {
+            it is UnsatisfiedLinkError || it is NoClassDefFoundError || it is ClassNotFoundException
+        }
+        return if (mihomo && nativeMissing) "هستهٔ Mihomo داخل APK بارگذاری نشد — $text" else text
     }
 
     private fun buildTun(st: AppSettings, mihomo: Boolean): ParcelFileDescriptor? {
