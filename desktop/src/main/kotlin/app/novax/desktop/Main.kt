@@ -14,6 +14,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
+import java.util.Base64
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
@@ -112,11 +113,33 @@ private fun DesktopUi() {
 }
 
 /**
+ * Read plain or base64-wrapped Mihomo subscription YAML. Keep the decoded text
+ * as the actual profile so the native core receives every protocol and rule.
+ */
+private fun mihomoYamlText(file: File): String {
+    val original = file.readText().removePrefix("\uFEFF").trim()
+    fun isMihomoProfile(text: String): Boolean = runCatching {
+        val root = Yaml().load<Any>(text) as? Map<*, *> ?: return@runCatching false
+        (root["proxies"] as? List<*>)?.isNotEmpty() == true ||
+            (root["proxy-providers"] as? Map<*, *>)?.isNotEmpty() == true ||
+            (root["proxy-groups"] as? List<*>)?.isNotEmpty() == true
+    }.getOrDefault(false)
+    if (isMihomoProfile(original)) return original
+    val compact = original.filterNot(Char::isWhitespace)
+    val decoded = runCatching {
+        String(Base64.getMimeDecoder().decode(compact), Charsets.UTF_8).removePrefix("\uFEFF").trim()
+    }.getOrNull()
+    if (decoded != null && isMihomoProfile(decoded)) return decoded
+    error("فایل نه YAML معتبر Mihomo است و نه اشتراک Base64 قابل‌خواندن")
+}
+
+/**
  * Returns the first usable upstream endpoint from an imported Mihomo YAML or Xray JSON config.
  * SnakeYAML also accepts JSON documents, so no second parser is required.
  */
 private fun extractEndpoint(file: File, engine: Engine): Pair<String, Int> {
-    val root = Yaml().load<Any>(file.readText()) as? Map<*, *>
+    val source = if (engine == Engine.CLASH) mihomoYamlText(file) else file.readText()
+    val root = Yaml().load<Any>(source) as? Map<*, *>
         ?: error("ساختار کانفیگ قابل خواندن نیست")
     val candidates: List<*> = when (engine) {
         Engine.CLASH -> root["proxies"] as? List<*> ?: emptyList<Any>()
@@ -145,14 +168,7 @@ private fun validate(file: File, engine: Engine) {
     when (engine) {
         Engine.CLASH -> {
             require(file.extension.lowercase() in setOf("yaml", "yml")) { "برای Mihomo فایل YAML انتخاب کنید" }
-            val root = Yaml().load<Any>(file.readText()) as? Map<*, *>
-                ?: error("ساختار YAML باید یک شیء باشد")
-            val hasProxies = (root["proxies"] as? List<*>)?.isNotEmpty() == true
-            val hasProviders = (root["proxy-providers"] as? Map<*, *>)?.isNotEmpty() == true
-            val hasGroups = (root["proxy-groups"] as? List<*>)?.isNotEmpty() == true
-            require(hasProxies || hasProviders || hasGroups) {
-                "این YAML پروفایل معتبر Mihomo نیست؛ بخش proxies، proxy-providers یا proxy-groups پیدا نشد"
-            }
+            mihomoYamlText(file)
         }
         Engine.XRAY -> {
             require(file.extension.lowercase() == "json") { "برای Xray فایل JSON انتخاب کنید" }
@@ -186,7 +202,7 @@ private class CoreRunner {
         val target = File(home, if (engine == Engine.XRAY) "config.json" else "config.yaml")
         if (engine == Engine.CLASH && tun) {
             @Suppress("UNCHECKED_CAST")
-            val root = Yaml().load<MutableMap<String, Any?>>(config.readText())
+            val root = Yaml().load<MutableMap<String, Any?>>(mihomoYamlText(config))
             @Suppress("UNCHECKED_CAST")
             val tunConfig = (root["tun"] as? MutableMap<String, Any?>) ?: linkedMapOf<String, Any?>().also { root["tun"] = it }
             tunConfig["enable"] = true
@@ -196,7 +212,8 @@ private class CoreRunner {
             target.writeText(Yaml().dump(root))
             check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
         } else {
-            Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            if (engine == Engine.CLASH) target.writeText(mihomoYamlText(config))
+            else Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
         // Keep relative provider/cache paths anchored to the directory of the imported
         // profile. The YAML itself is copied into the app workspace so the user's file
