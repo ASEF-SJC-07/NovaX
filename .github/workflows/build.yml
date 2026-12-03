@@ -23,7 +23,8 @@ jobs:
       - name: Download Android Xray core and geo assets
         run: |
           mkdir -p app/libs app/src/main/assets
-          curl -fL --retry 3 -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
+          curl -fL --retry 3 -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.2/libv2ray.aar
+          echo "dbee918663f4f84d647de39858a0432af0d0f06de8df52145fe4c60e5fd2d9c2  app/libs/libv2ray.aar" | sha256sum --check -
           curl -fL --retry 3 -o app/libs/libclash.aar https://github.com/Asterisk4Magisk/AndroidLibClashLite/releases/download/v1.19.34-android.11/libclash.aar
           echo "d2ff42e64a3d137000003af36c6b133fe50eb9c3916e467a73c0a71011bfe77a  app/libs/libclash.aar" | sha256sum --check -
           # Both gomobile AARs are built with Go 1.27 and ship identical go.Seq
@@ -73,13 +74,15 @@ jobs:
           NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
         run: |
-          if [ -n "$NOVAX_KEYSTORE_BASE64" ]; then
-            test -n "$NOVAX_KEYSTORE_PASSWORD"; test -n "$NOVAX_KEY_ALIAS"; test -n "$NOVAX_KEY_PASSWORD"
-            echo "$NOVAX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/novax-release.jks"
-            echo "NOVAX_KEYSTORE_PATH=$RUNNER_TEMP/novax-release.jks" >> "$GITHUB_ENV"
-          else
-            echo "::error::Persistent signing secrets are required."; exit 1
-          fi
+          set -euo pipefail
+          test -n "$NOVAX_KEYSTORE_BASE64" || { echo "::error::NOVAX_KEYSTORE_BASE64 is required."; exit 1; }
+          test -n "$NOVAX_KEYSTORE_PASSWORD" || { echo "::error::NOVAX_KEYSTORE_PASSWORD is required."; exit 1; }
+          test -n "$NOVAX_KEY_ALIAS" || { echo "::error::NOVAX_KEY_ALIAS is required."; exit 1; }
+          test -n "$NOVAX_KEY_PASSWORD" || { echo "::error::NOVAX_KEY_PASSWORD is required."; exit 1; }
+          echo "$NOVAX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/novax-release.jks"
+          test -s "$RUNNER_TEMP/novax-release.jks" || { echo "::error::Decoded release keystore is empty."; exit 1; }
+          echo "NOVAX_KEYSTORE_PATH=$RUNNER_TEMP/novax-release.jks" >> "$GITHUB_ENV"
+          echo "Persistent release keystore decoded; Gradle will validate the keystore and key alias before packaging."
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -109,11 +112,10 @@ jobs:
           $coreDir = Join-Path $PWD "desktop/src/main/resources/cores"
           New-Item -ItemType Directory -Force -Path $coreDir | Out-Null
 
-          $xrayRelease = Invoke-RestMethod "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
-          $xrayAsset = $xrayRelease.assets | Where-Object { $_.name -eq "Xray-windows-64.zip" } | Select-Object -First 1
-          if (-not $xrayAsset) { throw "Official Xray Windows x64 archive not found." }
           $xrayZip = Join-Path $env:RUNNER_TEMP "xray.zip"
-          Invoke-WebRequest -Uri $xrayAsset.browser_download_url -OutFile $xrayZip
+          Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip" -OutFile $xrayZip
+          $xrayHash = (Get-FileHash -Path $xrayZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($xrayHash -ne "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d") { throw "Xray v26.11.9 SHA-256 mismatch." }
           $xrayExtract = Join-Path $env:RUNNER_TEMP "xray"
           Expand-Archive -Path $xrayZip -DestinationPath $xrayExtract -Force
           $xrayExe = Get-ChildItem -Path $xrayExtract -Filter "xray.exe" -Recurse | Select-Object -First 1
@@ -121,11 +123,10 @@ jobs:
           Copy-Item $xrayExe.FullName (Join-Path $coreDir "xray.exe") -Force
           Get-ChildItem $xrayExtract -File | Where-Object { $_.Name -match "^(LICENSE|LICENSE\.txt|README\.md)$" } | Copy-Item -Destination $coreDir -Force
 
-          $mihomoRelease = Invoke-RestMethod "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
-          $mihomoAsset = $mihomoRelease.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v\d+-v.*\.zip$' } | Select-Object -First 1
-          if (-not $mihomoAsset) { throw "Official Mihomo Windows x64 archive not found." }
           $mihomoZip = Join-Path $env:RUNNER_TEMP "mihomo.zip"
-          Invoke-WebRequest -Uri $mihomoAsset.browser_download_url -OutFile $mihomoZip
+          Invoke-WebRequest -Uri "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-v1.19.34.zip" -OutFile $mihomoZip
+          $mihomoHash = (Get-FileHash -Path $mihomoZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($mihomoHash -ne "f6b855de8722781caea62686f0301f89625fc558d48c1103ffdd98dad7f7f488") { throw "Mihomo v1.19.34 SHA-256 mismatch." }
           $mihomoExtract = Join-Path $env:RUNNER_TEMP "mihomo"
           Expand-Archive -Path $mihomoZip -DestinationPath $mihomoExtract -Force
           $mihomoExe = Get-ChildItem -Path $mihomoExtract -Filter "*.exe" -Recurse | Where-Object { $_.Name -match "mihomo" } | Select-Object -First 1
