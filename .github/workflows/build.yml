@@ -1,7 +1,7 @@
 name: Build NovaX
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feature/dual-core-windows]
     tags: ['v*']
   pull_request:
     branches: [main, master]
@@ -92,6 +92,22 @@ jobs:
           NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace
+      - name: Verify APK signatures against persistent release certificate
+        env:
+          NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
+          NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER" || { echo "::error::Android apksigner was not found."; exit 1; }
+          EXPECTED="$(keytool -exportcert -alias "$NOVAX_KEY_ALIAS" -keystore "$NOVAX_KEYSTORE_PATH" -storepass "$NOVAX_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
+          for apk in app/build/outputs/apk/release/*.apk; do
+            "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apksigner.txt"
+            ACTUAL="$(awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' "$RUNNER_TEMP/apksigner.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            test -n "$ACTUAL" || { echo "::error::No APK signer certificate found in $apk."; exit 1; }
+            test "$ACTUAL" = "$EXPECTED" || { echo "::error::APK signing certificate mismatch: $apk."; exit 1; }
+            echo "APK signature and persistent certificate match: $(basename "$apk")"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: NovaX-Android-APKs
@@ -153,7 +169,7 @@ jobs:
             desktop/build/compose/binaries/main-release/msi/*.msi
 
   publish:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/dual-core-windows' || startsWith(github.ref, 'refs/tags/v')
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
