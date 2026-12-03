@@ -29,10 +29,11 @@ object LinkParser {
             parseJson(t).takeIf { it.isNotEmpty() }?.let { return it }
         }
         parseClashProfile(t)?.let { return listOf(it) }
-        parseClashYaml(t).takeIf { it.isNotEmpty() }?.let { return it }
-        // Some Mihomo subscriptions contain protocols that cannot be represented as
-        // Xray share links. Preserve the original YAML as one native Mihomo profile.
+        // Any YAML proxy list must stay intact and run through Mihomo. Converting
+        // nodes one-by-one silently drops protocols/fields that Xray links cannot
+        // represent (for example Hysteria2, TUIC, WireGuard, plugins and providers).
         parseClashProfile(t, allowProxyListOnly = true)?.let { return listOf(it) }
+        parseClashYaml(t).takeIf { it.isNotEmpty() }?.let { return it }
         val direct = t.lines().mapNotNull { parseLine(it) }
         if (direct.isNotEmpty()) return direct
         val decoded = runCatching { b64(t) }.getOrNull() ?: return emptyList()
@@ -41,8 +42,9 @@ object LinkParser {
             parseJson(d).takeIf { it.isNotEmpty() }?.let { return it }
         }
         parseClashProfile(d)?.let { return listOf(it) }
-        parseClashYaml(d).takeIf { it.isNotEmpty() }?.let { return it }
+        // Apply the same native-profile-first rule to Base64-wrapped YAML.
         parseClashProfile(d, allowProxyListOnly = true)?.let { return listOf(it) }
+        parseClashYaml(d).takeIf { it.isNotEmpty() }?.let { return it }
         return d.lines().mapNotNull { parseLine(it) }
     }
 
