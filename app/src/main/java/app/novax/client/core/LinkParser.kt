@@ -44,7 +44,12 @@ object LinkParser {
         val root = yaml.load<Any>(text) as? Map<*, *> ?: return null
         val proxies = root["proxies"] as? List<*>
         val groups = root["proxy-groups"] as? List<*>
-        if (proxies == null || proxies.isEmpty() || groups == null) return null
+        val providers = root["proxy-providers"] as? Map<*, *>
+        val hasNodes = !proxies.isNullOrEmpty() || !providers.isNullOrEmpty()
+        val hasRouting = !groups.isNullOrEmpty() || root["rules"] is List<*> || !providers.isNullOrEmpty()
+        // Provider-based subscriptions may intentionally omit the inline proxies list.
+        // Keep the entire document for Mihomo instead of silently flattening it into Xray links.
+        if (!hasNodes || !hasRouting) return null
         Profile(
             id = UUID.randomUUID().toString(),
             name = root["name"]?.toString()?.takeIf { it.isNotBlank() } ?: "Clash / Mihomo",
