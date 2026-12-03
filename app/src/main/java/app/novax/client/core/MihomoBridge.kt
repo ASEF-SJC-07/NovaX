@@ -1,201 +1,153 @@
 package app.novax.client.core
 
 import android.content.Context
-import android.net.VpnService
-import android.net.ConnectivityManager
-import android.net.Uri
-import android.os.Build
+import org.json.JSONObject
+import org.yaml.snakeyaml.DumperOptions
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
 import java.io.File
-import java.lang.reflect.InvocationHandler
-import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Proxy
+import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+import java.util.UUID
 
-/** Reflection adapter for the pinned LGPL AndroidLibClashLite native Mihomo AAR. */
+/**
+ * Runs the official Mihomo executable (packaged as libmihomo.so) as a child process.
+ *
+ * Why a process and not an AAR: Mihomo's gomobile AAR and the Xray AAR both ship a
+ * libgojni.so with the same name, and only one of them can exist in an APK. Dropping the
+ * Mihomo one left its native methods missing (UnsatisfiedLinkError on libclash.Libclash._init).
+ * A separate executable has no such conflict.
+ *
+ * Mihomo only exposes a local mixed (SOCKS/HTTP) port; the Xray TUN inbound forwards every
+ * packet to that port, so all of the YAML's groups/rules/providers keep working.
+ * The child shares the app UID, which the VPN builder excludes, so Mihomo's own sockets
+ * never loop back into the tunnel.
+ */
 object MihomoBridge {
-    private var api: Class<*>? = null
-    private var tunCallback: Any? = null
-    private var initialized = false
-    private lateinit var appContext: Context
+    private var process: Process? = null
+    private val tail = ArrayDeque<String>()
+    private var controllerPort = 0
+    private var secret = ""
+    private var lastTotal = 0L to 0L
 
+    private fun freePort(): Int =
+        ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+
+    private fun portOpen(port: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 300); true }
+    } catch (_: Throwable) { false }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, useLocalGeo: Boolean): String {
+        val loaded = Yaml(SafeConstructor(LoaderOptions())).load<Any>(raw) as? Map<Any?, Any?>
+            ?: throw IllegalArgumentException("فایل YAML معتبر نیست")
+        val root = LinkedHashMap<Any?, Any?>(loaded)
+        listOf("port", "socks-port", "redir-port", "tproxy-port", "tun", "authentication",
+            "external-controller-unix", "external-controller-tls", "external-ui", "external-ui-name", "external-ui-url")
+            .forEach { root.remove(it) }
+        root["mixed-port"] = mixedPort
+        root["allow-lan"] = false
+        root["bind-address"] = "127.0.0.1"
+        root["external-controller"] = "127.0.0.1:$ctlPort"
+        root["secret"] = key
+        if (useLocalGeo && root["geodata-mode"] == null) root["geodata-mode"] = true
+
+        // Go on Android has no system resolver, so Mihomo must always have its own DNS servers.
+        val dns = LinkedHashMap<Any?, Any?>((root["dns"] as? Map<Any?, Any?>) ?: emptyMap())
+        dns.remove("listen")
+        if (dns["enable"] != true) dns["enable"] = true
+        if ((dns["nameserver"] as? List<*>).isNullOrEmpty()) dns["nameserver"] = listOf("https://1.1.1.1/dns-query", "8.8.8.8")
+        if ((dns["default-nameserver"] as? List<*>).isNullOrEmpty()) dns["default-nameserver"] = listOf("1.1.1.1", "8.8.8.8")
+        root["dns"] = dns
+
+        val options = DumperOptions().apply { defaultFlowStyle = DumperOptions.FlowStyle.BLOCK }
+        return Yaml(options).dump(root)
+    }
+
+    /** Starts Mihomo with [rawYaml] and returns the local mixed port once it accepts connections. */
     @Synchronized
-    fun init(context: Context) {
-        if (initialized) return
-        appContext = context.applicationContext
-        // AndroidLibClashLite requires gomobile context setup before Libclash.init().
-        // The Go runtime is shared with the Xray AAR, so initialize its Seq context first.
-        val seqClass = Class.forName("go.Seq")
-        // gomobile generates setContext as package-private, not public; getMethod() cannot find it.
-        seqClass.getDeclaredMethod("setContext", Context::class.java).apply {
-            isAccessible = true
-        }.invoke(null, appContext)
-        Class.forName("libclash.AndroidPlatform")
-            .getMethod("initialize", Context::class.java).invoke(null, appContext)
-        api = Class.forName("libclash.Libclash")
-        val resolverType = Class.forName("libclash.ContentResolver")
-        val resolver = Proxy.newProxyInstance(
-            resolverType.classLoader, arrayOf(resolverType),
-            InvocationHandler { _, method, callArgs ->
-                when (method.name) {
-                    "openContent" -> {
-                        val uri = Uri.parse(callArgs?.getOrNull(0)?.toString() ?: error("URI خالی است"))
-                        val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
-                            ?: error("فایل قابل خواندن نیست")
-                        descriptor.detachFd()
-                    }
-                    "toString" -> "NovaXContentResolver"
-                    "hashCode" -> System.identityHashCode(this)
-                    "equals" -> false
-                    else -> defaultValue(method.returnType)
-                }
+    fun start(context: Context, rawYaml: String, geoDir: File): Int {
+        stop()
+        val exe = File(context.applicationInfo.nativeLibraryDir, "libmihomo.so")
+        check(exe.exists()) { "فایل اجرایی Mihomo (libmihomo.so) داخل APK نیست" }
+
+        val home = File(context.filesDir, "mihomo").apply { mkdirs() }
+        var useLocalGeo = false
+        val geoip = File(geoDir, "geoip.dat")
+        val geosite = File(geoDir, "geosite.dat")
+        if (geoip.exists() && geosite.exists()) {
+            runCatching {
+                geoip.copyTo(File(home, "geoip.dat"), overwrite = true)
+                geosite.copyTo(File(home, "geosite.dat"), overwrite = true)
+                useLocalGeo = true
             }
-        )
-        val version = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "unknown"
-        invoke("init", appContext.filesDir.resolve("mihomo").absolutePath,
-            appContext.packageName + "/" + version, Build.VERSION.SDK_INT, resolver)
-        initialized = true
-    }
-
-    @Synchronized
-    fun startTunContext(service: VpnService) {
-        val iface = Class.forName("libclash.TunInterface")
-        val callback = Proxy.newProxyInstance(iface.classLoader, arrayOf(iface),
-            InvocationHandler { _, method, callArgs ->
-                when (method.name) {
-                    "markSocket" -> {
-                        val fd = (callArgs?.getOrNull(0) as? Number)?.toInt() ?: -1
-                        if (fd >= 0) service.protect(fd)
-                        null
-                    }
-                    "querySocketUid" -> {
-                        if (Build.VERSION.SDK_INT < 29) -1
-                        else runCatching {
-                            val protocol = (callArgs?.getOrNull(0) as Number).toInt()
-                            val source = parseSocketAddress(callArgs?.getOrNull(1)?.toString().orEmpty())
-                            val target = parseSocketAddress(callArgs?.getOrNull(2)?.toString().orEmpty())
-                            (service.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
-                                .getConnectionOwnerUid(protocol, source, target)
-                        }.getOrDefault(-1)
-                    }
-                    "toString" -> "NovaXMihomoTunCallback"
-                    "hashCode" -> System.identityHashCode(service)
-                    "equals" -> false
-                    else -> defaultValue(method.returnType)
-                }
-            })
-        invoke("startTunContext", callback)
-        tunCallback = callback
-    }
-
-    /** Capture the underlying network DNS before Android establishes the VPN interface. */
-    fun notifyPhysicalDns() {
-        val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return
-        val servers = manager.getLinkProperties(network)?.dnsServers.orEmpty()
-            .mapNotNull { address ->
-                val host = address.hostAddress?.substringBefore('%') ?: return@mapNotNull null
-                if (host.contains(':')) "[$host]:53" else "$host:53"
-            }
-        if (servers.isNotEmpty()) invoke("notifyDnsChanged", servers.joinToString(","))
-    }
-
-    fun loadProfile(yaml: String) {
-        val directory = File(appContext.filesDir, "mihomo/profile").apply { mkdirs() }
-        File(directory, "config.yaml").writeText(yaml)
-        val completionType = Class.forName("libclash.Completion")
-        val latch = CountDownLatch(1)
-        var errorText: String? = null
-        val completion = Proxy.newProxyInstance(completionType.classLoader, arrayOf(completionType),
-            InvocationHandler { _, method, callArgs ->
-                if (method.name.equals("complete", true)) {
-                    errorText = callArgs?.getOrNull(0)?.toString().orEmpty().ifBlank { null }
-                    latch.countDown()
-                }
-                null
-            })
-        invoke("load", completion, directory.absolutePath)
-        check(latch.await(45, TimeUnit.SECONDS)) { "بارگذاری کانفیگ Mihomo بیش از حد طول کشید" }
-        check(errorText == null) { "بارگذاری کانفیگ Mihomo ناموفق بود: $errorText" }
-        // Do not report a successful import as a running engine unless the in-process API responds.
-        val state = invoke("queryTunnelState")?.toString().orEmpty()
-        check(state.contains("\"mode\"")) { "موتور Mihomo پس از بارگذاری آماده نشد: $state" }
-    }
-
-    fun startTun(fd: Int, ipv6: Boolean) {
-        val callback = tunCallback ?: error("ابتدا callback سرویس VPN را آماده کنید")
-        val gateway = if (ipv6) "10.10.14.1/30,fd10:14::1/126" else "10.10.14.1/30"
-        val dns = if (ipv6) "10.10.14.2,fd10:14::2" else "10.10.14.2"
-        try {
-            invoke("startTun", fd, "system", gateway, "10.10.14.2", dns, callback)
-        } finally {
-            // The core duplicates the descriptor and takes ownership of that duplicate.
-            runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() }
         }
+
+        val mixed = freePort()
+        controllerPort = freePort()
+        secret = UUID.randomUUID().toString()
+        val config = File(home, "config.yaml")
+        config.writeText(prepareConfig(rawYaml, mixed, controllerPort, secret, useLocalGeo))
+        lastTotal = 0L to 0L
+        synchronized(tail) { tail.clear() }
+
+        val p = ProcessBuilder(exe.absolutePath, "-d", home.absolutePath, "-f", config.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+        process = p
+        Thread {
+            runCatching {
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    synchronized(tail) { tail.addLast(line); while (tail.size > 25) tail.removeFirst() }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+
+        val deadline = System.currentTimeMillis() + 40_000
+        while (System.currentTimeMillis() < deadline) {
+            if (!p.isAlive) {
+                val code = runCatching { p.exitValue() }.getOrDefault(-1)
+                process = null
+                throw IllegalStateException("Mihomo بسته شد (کد $code): ${recentLog()}")
+            }
+            if (portOpen(mixed) && portOpen(controllerPort)) return mixed
+            Thread.sleep(250)
+        }
+        val log = recentLog()
+        stop()
+        throw IllegalStateException("Mihomo در ۴۰ ثانیه آماده نشد: $log")
     }
+
+    private fun recentLog(): String =
+        synchronized(tail) { tail.toList() }.takeLast(6).joinToString(" | ").ifBlank { "بدون خروجی" }
 
     fun queryTrafficTotal(): Pair<Long, Long> {
-        val traffic = invoke("queryTrafficTotal") ?: return 0L to 0L
-        val up = readNumber(traffic, "getUpload", "upload")
-        val down = readNumber(traffic, "getDownload", "download")
-        return up.coerceAtLeast(0L) to down.coerceAtLeast(0L)
+        if (controllerPort == 0 || process?.isAlive != true) return lastTotal
+        return try {
+            val c = URL("http://127.0.0.1:$controllerPort/connections").openConnection() as HttpURLConnection
+            c.setRequestProperty("Authorization", "Bearer $secret")
+            c.connectTimeout = 800
+            c.readTimeout = 1500
+            val json = c.inputStream.bufferedReader().use { it.readText() }
+            c.disconnect()
+            val o = JSONObject(json)
+            val total = o.optLong("uploadTotal") to o.optLong("downloadTotal")
+            lastTotal = total
+            total
+        } catch (_: Throwable) {
+            lastTotal
+        }
     }
-
-    fun queryProxies(): String = invoke("queryProxies")?.toString().orEmpty()
-    fun queryProviders(): String = invoke("queryProviders")?.toString().orEmpty()
-    fun patchSelector(group: String, proxy: String): Boolean =
-        invoke("patchSelector", group, proxy) as? Boolean ?: false
 
     @Synchronized
     fun stop() {
-        if (!initialized) return
-        runCatching { invoke("stopTun") }
-        runCatching { invoke("reset") }
-        tunCallback = null
-    }
-
-    private fun readNumber(target: Any, methodName: String, fieldName: String): Long = runCatching {
-        val method = target.javaClass.methods.firstOrNull { it.name == methodName && it.parameterCount == 0 }
-        (method?.invoke(target) as? Number)?.toLong()
-            ?: target.javaClass.fields.firstOrNull { it.name.equals(fieldName, true) }
-                ?.get(target).let { (it as? Number)?.toLong() ?: 0L }
-    }.getOrDefault(0L)
-
-    private fun invoke(name: String, vararg callArgs: Any?): Any? {
-        val type = api ?: Class.forName("libclash.Libclash").also { api = it }
-        val method = type.methods.firstOrNull { it.name.equals(name, true) && it.parameterCount == callArgs.size }
-            ?: error("Mihomo API method not found: $name/${callArgs.size}")
-        return try { method.invoke(null, *callArgs) }
-        catch (e: InvocationTargetException) {
-            throw IllegalStateException(e.targetException?.message ?: "Mihomo call failed: $name", e.targetException)
-        }
-    }
-
-    private fun parseSocketAddress(raw: String): InetSocketAddress {
-        val value = raw.trim()
-        val host: String
-        val port: Int
-        if (value.startsWith("[")) {
-            val end = value.indexOf(']')
-            require(end > 0) { "آدرس IPv6 نامعتبر است" }
-            host = value.substring(1, end)
-            port = value.substring(end + 2).toInt()
-        } else {
-            host = value.substringBeforeLast(':')
-            port = value.substringAfterLast(':').toInt()
-        }
-        return InetSocketAddress(host, port)
-    }
-
-    private fun defaultValue(type: Class<*>): Any? = when (type) {
-        java.lang.Boolean.TYPE -> false
-        java.lang.Integer.TYPE -> 0
-        java.lang.Long.TYPE -> 0L
-        java.lang.Float.TYPE -> 0f
-        java.lang.Double.TYPE -> 0.0
-        java.lang.Short.TYPE -> 0.toShort()
-        java.lang.Byte.TYPE -> 0.toByte()
-        else -> null
+        val p = process ?: return
+        process = null
+        runCatching { p.destroyForcibly() }
     }
 }

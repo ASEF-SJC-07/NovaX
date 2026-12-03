@@ -67,29 +67,21 @@ class NovaVpnService : VpnService() {
             }
             val profile = Store.selectedProfile() ?: error("No server selected")
             val isMihomo = profile.type == "clash"
-            val pfd: ParcelFileDescriptor
-            if (isMihomo) {
-                MihomoBridge.init(applicationContext)
-                // Publish the real underlying-network DNS before establishing the VPN,
-                // otherwise system:// resolvers in a Mihomo profile have no physical DNS.
-                MihomoBridge.notifyPhysicalDns()
-                MihomoBridge.startTunContext(this)
-                pfd = buildTun(st, mihomo = true) ?: error("VPN permission was revoked")
-                tun = pfd
-                coreFd = pfd.dup().detachFd()
-                currentCoroutineContext().ensureActive()
-                MihomoBridge.loadProfile(profile.link)
-                MihomoBridge.startTun(coreFd, st.ipv6)
-                coreFd = -1
+            // Xray owns the TUN in both cases. For a Clash YAML it forwards everything to the
+            // Mihomo child process, which then applies the YAML's groups and rules.
+            CoreBridge.init(applicationContext)
+            val cfg = if (isMihomo) {
+                val port = MihomoBridge.start(applicationContext, profile.link, CoreBridge.assetsDir(this))
+                ConfigBuilder.buildForMihomo(port, st)
             } else {
-                CoreBridge.init(applicationContext)
-                val cfg = ConfigBuilder.build(profile, st, CoreBridge.assetsDir(this))
-                pfd = buildTun(st, mihomo = false) ?: error("VPN permission was revoked")
-                tun = pfd
-                coreFd = pfd.dup().detachFd()
-                currentCoroutineContext().ensureActive()
-                CoreBridge.start(cfg, coreFd)
+                ConfigBuilder.build(profile, st, CoreBridge.assetsDir(this))
             }
+            currentCoroutineContext().ensureActive()
+            val pfd = buildTun(st, mihomo = false) ?: error("VPN permission was revoked")
+            tun = pfd
+            coreFd = pfd.dup().detachFd()
+            currentCoroutineContext().ensureActive()
+            CoreBridge.start(cfg, coreFd)
             Store.connectedSince.value = System.currentTimeMillis()
             Store.total.value = 0L to 0L
             Store.outboundTraffic.value = emptyMap()
@@ -123,7 +115,7 @@ class NovaVpnService : VpnService() {
         val nativeMissing = chain.any {
             it is UnsatisfiedLinkError || it is NoClassDefFoundError || it is ClassNotFoundException
         }
-        return if (mihomo && nativeMissing) "هستهٔ Mihomo داخل APK بارگذاری نشد — $text" else text
+        return if (mihomo && nativeMissing) "هستهٔ Mihomo اجرا نشد — $text" else text
     }
 
     private fun buildTun(st: AppSettings, mihomo: Boolean): ParcelFileDescriptor? {

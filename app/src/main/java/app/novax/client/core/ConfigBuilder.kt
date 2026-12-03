@@ -175,6 +175,38 @@ object ConfigBuilder {
         return root.toString()
     }
 
+    /**
+     * Xray config for a Mihomo (Clash YAML) profile: the TUN inbound hands every connection to
+     * Mihomo's local SOCKS port and Mihomo applies the YAML's own groups and rules.
+     * Sniffing rewrites the destination back to the domain so domain rules still match.
+     */
+    fun buildForMihomo(socksPort: Int, s: AppSettings): String {
+        val outbounds = JSONArray()
+            .put(JSONObject().put("tag", "proxy").put("protocol", "socks")
+                .put("settings", JSONObject().put("servers", JSONArray().put(JSONObject()
+                    .put("address", "127.0.0.1").put("port", socksPort).put("level", 8)))))
+            .put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject()))
+            .put(JSONObject().put("tag", "block").put("protocol", "blackhole").put("settings", JSONObject()))
+        val rules = JSONArray()
+        if (s.blockQuic) rules.put(rule("block") { put("network", "udp"); put("port", "443") })
+        rules.put(rule("proxy") { put("network", "tcp,udp") })
+        val tun = JSONObject()
+            .put("tag", "tun-in")
+            .put("protocol", "tun")
+            .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
+            .put("sniffing", JSONObject().put("enabled", true)
+                .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", false))
+        return JSONObject()
+            .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
+            .put("dns", JSONObject().put("servers", JSONArray().put("1.1.1.1")).put("tag", "dns-internal"))
+            .put("inbounds", JSONArray().put(tun))
+            .put("outbounds", outbounds)
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
+            .put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
+                .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
+            .toString()
+    }
+
     private fun fragmentOutbound(s: AppSettings) = JSONObject()
         .put("tag", "fragment").put("protocol", "freedom")
         .put("settings", JSONObject().put("fragment", JSONObject()

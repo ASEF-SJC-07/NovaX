@@ -25,48 +25,39 @@ jobs:
           mkdir -p app/libs app/src/main/assets
           curl -fL --retry 3 -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.2/libv2ray.aar
           echo "dbee918663f4f84d647de39858a0432af0d0f06de8df52145fe4c60e5fd2d9c2  app/libs/libv2ray.aar" | sha256sum --check -
-          curl -fL --retry 3 -o app/libs/libclash.aar https://github.com/Asterisk4Magisk/AndroidLibClashLite/releases/download/v1.19.34-android.11/libclash.aar
-          echo "d2ff42e64a3d137000003af36c6b133fe50eb9c3916e467a73c0a71011bfe77a  app/libs/libclash.aar" | sha256sum --check -
-          # Both gomobile AARs are built with Go 1.27 and ship identical go.Seq
-          # wrapper classes plus libgojni.so. Keep the shared runtime from Xray once,
-          # and retain Mihomo's unique libclash wrappers/native core.
-          python3 - <<'PY'
-          import io
-          import zipfile
-          from pathlib import Path
-
-          aar = Path("app/libs/libclash.aar")
-          with zipfile.ZipFile(aar, "r") as source:
-              entries = {name: source.read(name) for name in source.namelist()}
-
-          classes = entries.get("classes.jar")
-          if classes is None:
-              raise SystemExit("libclash.aar has no classes.jar")
-          with zipfile.ZipFile(io.BytesIO(classes), "r") as source:
-              kept = {name: source.read(name) for name in source.namelist()
-                      if not name.startswith("go/")}
-          rebuilt = io.BytesIO()
-          with zipfile.ZipFile(rebuilt, "w", zipfile.ZIP_DEFLATED) as target:
-              for name, data in kept.items():
-                  target.writestr(name, data)
-          entries["classes.jar"] = rebuilt.getvalue()
-
-          removed_native = [name for name in entries
-                            if name.startswith("jni/") and name.endswith("/libgojni.so")]
-          for name in removed_native:
-              del entries[name]
-          if not removed_native:
-              raise SystemExit("Expected libgojni.so in libclash.aar; refusing unsafe repack")
-          temp = aar.with_suffix(".aar.tmp")
-          with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as target:
-              for name, data in entries.items():
-                  target.writestr(name, data)
-          temp.replace(aar)
-          print("Removed duplicate gomobile classes and native runtime:", removed_native)
-          PY
           for f in geoip.dat geosite.dat; do
             curl -fL --retry 3 -o app/src/main/assets/$f https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/$f || { rm -f app/src/main/assets/$f; echo "::warning::could not download $f"; }
           done
+      - name: Download official Mihomo Android executables
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIHOMO_TAG: v1.19.34
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/$MIHOMO_TAG" -o mihomo-release.json
+          python3 - <<'PY'
+          import gzip, hashlib, json, os, shutil, urllib.request
+          from pathlib import Path
+
+          assets = {a["name"]: a["browser_download_url"] for a in json.load(open("mihomo-release.json"))["assets"]}
+          # ABI -> substring that identifies the official Android build for it
+          wanted = {"arm64-v8a": "android-arm64", "armeabi-v7a": "android-armv7", "x86_64": "android-amd64"}
+          for abi, token in wanted.items():
+              names = sorted((n for n in assets if token in n and n.endswith(".gz") and "-go1" not in n), key=len)
+              if not names:
+                  raise SystemExit(f"No Mihomo asset for {abi}. Available: {sorted(assets)}")
+              name = names[0]
+              raw = urllib.request.urlopen(urllib.request.Request(assets[name])).read()
+              exe = gzip.decompress(raw)
+              if exe[:4] != b"\x7fELF":
+                  raise SystemExit(f"{name} is not an ELF executable")
+              out = Path("app/src/main/jniLibs") / abi / "libmihomo.so"
+              out.parent.mkdir(parents=True, exist_ok=True)
+              out.write_bytes(exe)
+              out.chmod(0o755)
+              print(abi, "<-", name, "sha256", hashlib.sha256(raw).hexdigest())
+          PY
       - name: Configure persistent release signing
         env:
           NOVAX_KEYSTORE_BASE64: ${{ secrets.NOVAX_KEYSTORE_BASE64 }}
