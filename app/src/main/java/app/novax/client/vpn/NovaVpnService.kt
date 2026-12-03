@@ -70,6 +70,9 @@ class NovaVpnService : VpnService() {
             val pfd: ParcelFileDescriptor
             if (isMihomo) {
                 MihomoBridge.init(applicationContext)
+                // Publish the real underlying-network DNS before establishing the VPN,
+                // otherwise system:// resolvers in a Mihomo profile have no physical DNS.
+                MihomoBridge.notifyPhysicalDns()
                 MihomoBridge.startTunContext(this)
                 pfd = buildTun(st, mihomo = true) ?: error("VPN permission was revoked")
                 tun = pfd
