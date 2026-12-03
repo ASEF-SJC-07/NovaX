@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Engine { XRAY, CLASH }
+private enum class Engine { XRAY, CLASH, SINGBOX }
 
 fun main() = application { Window(onCloseRequest = ::exitApplication, title = "NovaX") { DesktopUi() } }
 
@@ -42,10 +42,11 @@ private fun DesktopUi() {
     MaterialTheme {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("NovaX", style = MaterialTheme.typography.headlineLarge)
-            Text("برنامهٔ دسکتاپ • موتورهای Xray و Mihomo")
+            Text("برنامهٔ دسکتاپ • موتورهای Xray، Mihomo و sing-box")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(engine == Engine.XRAY, { if (!running) { engine = Engine.XRAY; config = null; tun = false } }, label = { Text("Xray") })
                 FilterChip(engine == Engine.CLASH, { if (!running) { engine = Engine.CLASH; config = null } }, label = { Text("Mihomo") })
+                FilterChip(engine == Engine.SINGBOX, { if (!running) { engine = Engine.SINGBOX; config = null; tun = false } }, label = { Text("sing-box / WireGuard") })
             }
             Button(enabled = !running, onClick = {
                 val dialog = FileDialog(null as Frame?, "انتخاب کانفیگ", FileDialog.LOAD)
@@ -138,23 +139,36 @@ private fun mihomoYamlText(file: File): String {
  * SnakeYAML also accepts JSON documents, so no second parser is required.
  */
 private fun extractEndpoint(file: File, engine: Engine): Pair<String, Int> {
-    val source = if (engine == Engine.CLASH) mihomoYamlText(file) else file.readText()
+    val source = when (engine) {
+        Engine.CLASH -> mihomoYamlText(file)
+        Engine.XRAY -> file.readText()
+        Engine.SINGBOX -> if (file.extension.equals("conf", true)) wireGuardConfToSingBoxJson(file) else file.readText()
+    }
     val root = Yaml().load<Any>(source) as? Map<*, *>
         ?: error("ساختار کانفیگ قابل خواندن نیست")
     val candidates: List<*> = when (engine) {
         Engine.CLASH -> root["proxies"] as? List<*> ?: emptyList<Any>()
         Engine.XRAY -> root["outbounds"] as? List<*> ?: emptyList<Any>()
+        Engine.SINGBOX -> (root["outbounds"] as? List<*> ?: emptyList<Any>()) +
+            (root["endpoints"] as? List<*> ?: emptyList<Any>())
     }
     for (candidate in candidates) {
         val item = candidate as? Map<*, *> ?: continue
-        val endpoint = if (engine == Engine.CLASH) {
-            item["server"]?.toString() to (item["port"] as? Number)?.toInt()
-        } else {
-            val settings = item["settings"] as? Map<*, *> ?: continue
-            val node = (settings["vnext"] as? List<*>)?.firstOrNull() as? Map<*, *>
-                ?: (settings["servers"] as? List<*>)?.firstOrNull() as? Map<*, *>
-                ?: continue
-            (node["address"] ?: node["server"])?.toString() to (node["port"] as? Number)?.toInt()
+        val endpoint = when (engine) {
+            Engine.CLASH -> item["server"]?.toString() to (item["port"] as? Number)?.toInt()
+            Engine.XRAY -> {
+                val settings = item["settings"] as? Map<*, *> ?: continue
+                val node = (settings["vnext"] as? List<*>)?.firstOrNull() as? Map<*, *>
+                    ?: (settings["servers"] as? List<*>)?.firstOrNull() as? Map<*, *>
+                    ?: continue
+                (node["address"] ?: node["server"])?.toString() to (node["port"] as? Number)?.toInt()
+            }
+            Engine.SINGBOX -> {
+                val peer = (item["peers"] as? List<*>)?.firstOrNull() as? Map<*, *>
+                val host = item["server"] ?: item["address"] ?: peer?.get("server") ?: peer?.get("address")
+                val port = item["server_port"] ?: item["port"] ?: peer?.get("server_port") ?: peer?.get("port")
+                host?.toString() to (port as? Number)?.toInt()
+            }
         }
         val host = endpoint.first?.takeIf { it.isNotBlank() } ?: continue
         val port = endpoint.second?.takeIf { it in 1..65535 } ?: continue
@@ -175,6 +189,77 @@ private fun validate(file: File, engine: Engine) {
             val text = file.readText().trim()
             require(text.startsWith("{") && text.endsWith("}")) { "ساختار JSON معتبر نیست" }
         }
+        Engine.SINGBOX -> {
+            if (file.extension.equals("conf", true)) {
+                wireGuardConfToSingBoxJson(file)
+            } else {
+                require(file.extension.equals("json", true)) { "برای sing-box فایل JSON یا فایل WireGuard با پسوند .conf انتخاب کنید" }
+                val root = Yaml().load<Any>(file.readText()) as? Map<*, *>
+                    ?: error("ساختار JSON sing-box معتبر نیست")
+                require(root["outbounds"] is List<*> || root["endpoints"] is List<*>) {
+                    "در فایل sing-box آرایهٔ outbounds یا endpoints پیدا نشد"
+                }
+            }
+        }
+    }
+}
+
+
+/** Convert a standard single-peer WireGuard profile into a sing-box 1.14+ endpoint config. */
+private fun wireGuardConfToSingBoxJson(file: File): String {
+    val sections = linkedMapOf<String, MutableMap<String, String>>()
+    var section = ""
+    file.readLines().forEach { raw ->
+        val line = raw.substringBefore("#").substringBefore(";").trim()
+        if (line.isEmpty()) return@forEach
+        if (line.startsWith("[") && line.endsWith("]")) {
+            section = line.substring(1, line.length - 1).trim().lowercase()
+            sections.getOrPut(section) { linkedMapOf() }
+        } else if (section.isNotEmpty() && "=" in line) {
+            val key = line.substringBefore("=").trim().lowercase()
+            val value = line.substringAfter("=").trim()
+            sections.getOrPut(section) { linkedMapOf() }[key] = value
+        }
+    }
+    val iface = sections["interface"] ?: error("بخش [Interface] در فایل WireGuard پیدا نشد")
+    val peer = sections["peer"] ?: error("بخش [Peer] در فایل WireGuard پیدا نشد")
+    fun required(map: Map<String, String>, key: String, label: String): String =
+        map[key]?.takeIf { it.isNotBlank() } ?: error("$label در فایل WireGuard وجود ندارد")
+    fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+    fun array(values: List<String>) = values.joinToString(prefix = "[", postfix = "]") { quote(it) }
+
+    val addresses = required(iface, "address", "Address").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    val privateKey = required(iface, "privatekey", "PrivateKey")
+    val publicKey = required(peer, "publickey", "PublicKey")
+    val endpoint = required(peer, "endpoint", "Endpoint")
+    val split = if (endpoint.startsWith("[")) {
+        val close = endpoint.indexOf(']')
+        require(close > 0 && endpoint.getOrNull(close + 1) == ':') { "Endpoint نامعتبر است" }
+        endpoint.substring(1, close) to endpoint.substring(close + 2)
+    } else {
+        val colon = endpoint.lastIndexOf(':')
+        require(colon > 0) { "Endpoint نامعتبر است" }
+        endpoint.substring(0, colon) to endpoint.substring(colon + 1)
+    }
+    val serverPort = split.second.toIntOrNull()?.takeIf { it in 1..65535 }
+        ?: error("پورت Endpoint نامعتبر است")
+    val allowed = required(peer, "allowedips", "AllowedIPs").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    val psk = peer["presharedkey"]?.takeIf { it.isNotBlank() }
+    val keepalive = peer["persistentkeepalive"]?.toIntOrNull()?.takeIf { it > 0 }
+    val mtu = iface["mtu"]?.toIntOrNull()?.takeIf { it in 576..9000 }
+    return buildString {
+        append("{\"log\":{\"level\":\"info\"},")
+        append("\"inbounds\":[{\"type\":\"mixed\",\"tag\":\"local-in\",\"listen\":\"127.0.0.1\",\"listen_port\":7890}],")
+        append("\"endpoints\":[{\"type\":\"wireguard\",\"tag\":\"wg-ep\",\"system\":false,")
+        append("\"address\":").append(array(addresses)).append(",")
+        append("\"private_key\":").append(quote(privateKey)).append(",")
+        if (mtu != null) append("\"mtu\":$mtu,")
+        append("\"peers\":[{\"address\":").append(quote(split.first))
+        append(",\"port\":$serverPort,\"public_key\":").append(quote(publicKey))
+        if (psk != null) append(",\"pre_shared_key\":").append(quote(psk))
+        append(",\"allowed_ips\":").append(array(allowed))
+        if (keepalive != null) append(",\"persistent_keepalive_interval\":$keepalive")
+        append("}]}],\"route\":{\"final\":\"wg-ep\"}}")
     }
 }
 
@@ -185,7 +270,11 @@ private class CoreRunner {
     private val proxyKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
 
     private fun installBundledCore(engine: Engine): File {
-        val name = if (engine == Engine.XRAY) "xray.exe" else "mihomo.exe"
+        val name = when (engine) {
+            Engine.XRAY -> "xray.exe"
+            Engine.CLASH -> "mihomo.exe"
+            Engine.SINGBOX -> "sing-box.exe"
+        }
         val target = File(home, "cores/$name")
         if (target.isFile && target.length() > 0L) return target
         val stream = javaClass.classLoader.getResourceAsStream("cores/$name")
@@ -199,7 +288,10 @@ private class CoreRunner {
         check(process?.isAlive != true) { "یک هسته از قبل فعال است" }
         require(!tun || engine == Engine.CLASH) { "TUN فقط توسط Mihomo پشتیبانی می‌شود" }
         val binary = installBundledCore(engine)
-        val target = File(home, if (engine == Engine.XRAY) "config.json" else "config.yaml")
+        val target = File(home, when (engine) {
+            Engine.CLASH -> "config.yaml"
+            Engine.XRAY, Engine.SINGBOX -> "config.json"
+        })
         if (engine == Engine.CLASH && tun) {
             @Suppress("UNCHECKED_CAST")
             val root = Yaml().load<MutableMap<String, Any?>>(mihomoYamlText(config))
@@ -212,20 +304,30 @@ private class CoreRunner {
             target.writeText(Yaml().dump(root))
             check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
         } else {
-            if (engine == Engine.CLASH) target.writeText(mihomoYamlText(config))
-            else Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            when (engine) {
+                Engine.CLASH -> target.writeText(mihomoYamlText(config))
+                Engine.XRAY -> Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Engine.SINGBOX -> {
+                    val json = if (config.extension.equals("conf", true)) wireGuardConfToSingBoxJson(config) else config.readText()
+                    target.writeText(json)
+                }
+            }
         }
         // Keep relative provider/cache paths anchored to the directory of the imported
         // profile. The YAML itself is copied into the app workspace so the user's file
         // is never modified.
         val profileDir = config.absoluteFile.parentFile ?: home
-        val args = if (engine == Engine.XRAY) listOf(binary.absolutePath, "run", "-c", target.absolutePath)
-            else listOf(binary.absolutePath, "-d", profileDir.absolutePath, "-f", target.absolutePath)
+        val args = when (engine) {
+            Engine.XRAY, Engine.SINGBOX -> listOf(binary.absolutePath, "run", "-c", target.absolutePath)
+            Engine.CLASH -> listOf(binary.absolutePath, "-d", profileDir.absolutePath, "-f", target.absolutePath)
+        }
 
         val logFile = File(home, "core.log")
-        if (engine == Engine.CLASH) {
-            val checkLog = File(home, "mihomo-check.log")
-            val checkArgs = listOf(binary.absolutePath, "-t", "-d", profileDir.absolutePath, "-f", target.absolutePath)
+        if (engine == Engine.CLASH || engine == Engine.SINGBOX) {
+            val checkLog = File(home, if (engine == Engine.CLASH) "mihomo-check.log" else "singbox-check.log")
+            val checkArgs = if (engine == Engine.CLASH)
+                listOf(binary.absolutePath, "-t", "-d", profileDir.absolutePath, "-f", target.absolutePath)
+            else listOf(binary.absolutePath, "check", "-c", target.absolutePath)
             val checker = ProcessBuilder(checkArgs).directory(profileDir)
                 .redirectErrorStream(true).redirectOutput(checkLog).start()
             val completed = checker.waitFor(20, TimeUnit.SECONDS)
@@ -235,7 +337,7 @@ private class CoreRunner {
             }
             if (checker.exitValue() != 0) {
                 val detail = checkLog.takeIf { it.isFile }?.readText()?.takeLast(4000).orEmpty()
-                error("Mihomo کانفیگ را نپذیرفت: ${detail.ifBlank { checkLog.absolutePath }}")
+                error("${if (engine == Engine.CLASH) "Mihomo" else "sing-box"} کانفیگ را نپذیرفت: ${detail.ifBlank { checkLog.absolutePath }}")
             }
         }
 
