@@ -26,6 +26,7 @@ object Store {
 
     val profiles = MutableStateFlow<List<Profile>>(emptyList())
     val subs = MutableStateFlow<List<Subscription>>(emptyList())
+    val expandedSubs = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val selectedId = MutableStateFlow<String?>(null)
     val settings = MutableStateFlow(AppSettings())
     val pings = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -81,6 +82,7 @@ object Store {
         sp = ctx.getSharedPreferences("novax", Context.MODE_PRIVATE)
         profiles.value = loadProfiles()
         subs.value = loadSubs()
+        expandedSubs.value = loadExpandedSubs()
         selectedId.value = sp.getString("selected", null)
         migrateFragmentDefault()
         settings.value = loadSettings()
@@ -147,8 +149,15 @@ object Store {
         return s
     }
 
+    fun setSubscriptionExpanded(id: String, expanded: Boolean) {
+        expandedSubs.value = expandedSubs.value + (id to expanded)
+        saveExpandedSubs()
+    }
+
     fun deleteSub(id: String) {
         subs.value = subs.value.filter { it.id != id }
+        expandedSubs.value = expandedSubs.value - id
+        saveExpandedSubs()
         profiles.value = profiles.value.filter { it.subId != id }
         if (profiles.value.none { it.id == selectedId.value }) selectedId.value = profiles.value.firstOrNull()?.id
         saveSubs(); saveProfiles()
@@ -267,6 +276,23 @@ object Store {
         val a = JSONArray(sp.getString("subs", "[]"))
         (0 until a.length()).map { val o = a.getJSONObject(it); Subscription(o.getString("id"), o.getString("name"), o.getString("url")) }
     } catch (e: Exception) { emptyList() }
+
+    private fun saveExpandedSubs() {
+        val json = JSONObject()
+        expandedSubs.value.forEach { (id, expanded) -> json.put(id, expanded) }
+        sp.edit().putString("expanded_subscriptions", json.toString()).apply()
+    }
+
+    private fun loadExpandedSubs(): Map<String, Boolean> = try {
+        val json = JSONObject(sp.getString("expanded_subscriptions", "{}") ?: "{}")
+        buildMap {
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                put(id, json.optBoolean(id, true))
+            }
+        }
+    } catch (_: Exception) { emptyMap() }
 
     private fun AppSettings.toJson() = JSONObject()
         .put("fragment", fragment).put("fragPackets", fragPackets).put("fragLength", fragLength).put("fragInterval", fragInterval)
