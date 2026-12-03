@@ -27,12 +27,12 @@ import app.novax.client.data.Store
 
 private val FINGERPRINTS = listOf("chrome", "firefox", "safari", "ios", "android", "edge", "random", "randomized")
 private val DNS_PRESETS = listOf(
-    "Cloudflare" to "https://1.1.1.1/dns-query",
-    "Google" to "https://8.8.8.8/dns-query",
-    "Quad9" to "https://9.9.9.9/dns-query",
-    "AdGuard" to "https://94.140.14.14/dns-query",
-    "Shecan" to "https://free.shecan.ir/dns-query",
-    "Electro" to "https://dns.electrotm.org/dns-query",
+    "DNS 1" to "https://1.1.1.1/dns-query",
+    "DNS 2" to "https://8.8.8.8/dns-query",
+    "DNS 3" to "https://9.9.9.9/dns-query",
+    "DNS 4" to "https://94.140.14.14/dns-query",
+    "DNS 5" to "https://free.shecan.ir/dns-query",
+    "DNS 6" to "https://dns.electrotm.org/dns-query",
 )
 private val FRAG_PRESETS = listOf(
     "Soft" to Triple("tlshello", "10-20", "10-20"),
