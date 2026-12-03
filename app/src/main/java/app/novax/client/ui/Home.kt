@@ -42,18 +42,11 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
     val profiles by Store.profiles.collectAsStateWithLifecycle()
     val selectedId by Store.selectedId.collectAsStateWithLifecycle()
     val pings by Store.pings.collectAsStateWithLifecycle()
-    val pingQuality by Store.pingQuality.collectAsStateWithLifecycle()
     val total by Store.total.collectAsStateWithLifecycle()
     val outboundTraffic by Store.outboundTraffic.collectAsStateWithLifecycle()
     val st by Store.settings.collectAsStateWithLifecycle()
     val since by Store.connectedSince.collectAsStateWithLifecycle()
     val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
-    val radarRanking = profiles.mapNotNull { profile ->
-        pingQuality[profile.id]?.takeIf { it.latencyMs > 0 }?.let { profile to it }
-    }.sortedBy { it.second.score }.take(3)
-    val radarScope = rememberCoroutineScope()
-    var radarRunning by remember { mutableStateOf(false) }
-
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
 
@@ -115,62 +108,6 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
             }
         }
 
-
-        Spacer(Modifier.height(14.dp))
-        GlassCard(
-            Modifier.fillMaxWidth(),
-            onClick = {
-                if (!radarRunning && profiles.isNotEmpty()) radarScope.launch {
-                    radarRunning = true
-                    try { Store.pingAll() } finally { radarRunning = false }
-                }
-            },
-            borderBrush = Accent,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Accent),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Radar, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.radar_title), color = TextHi, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.radar_desc), color = TextLo, fontSize = 11.sp)
-                }
-                Text(
-                    stringResource(if (radarRunning) R.string.radar_running else R.string.radar_scan),
-                    color = if (radarRunning) Amber else Cyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            if (radarRanking.isEmpty()) {
-                Text(stringResource(R.string.radar_no_results), color = TextLo, fontSize = 12.sp)
-            } else {
-                radarRanking.forEachIndexed { index, (profile, quality) ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("${index + 1}", color = if (index == 0) Mint else TextLo, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(profile.name, color = TextHi, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (quality.jitterMs >= 0)
-                                    stringResource(R.string.radar_metrics, quality.latencyMs, quality.jitterMs, quality.packetLossPercent)
-                                else
-                                    stringResource(R.string.radar_latency_only, quality.latencyMs, quality.packetLossPercent),
-                                color = TextLo,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        if (index == 0) Text(stringResource(R.string.radar_best), color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
 
         if (st.bridgeOn && st.bridgeLink.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
