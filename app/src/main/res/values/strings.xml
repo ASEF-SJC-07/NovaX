@@ -94,7 +94,7 @@
     <string name="auto_best">Auto-select best server</string>
     <string name="auto_best_desc">Picks the lowest ping server each time you connect</string>
     <string name="real_ping">Real delay test</string>
-    <string name="real_ping_desc">Tests through the core (like v2rayNG). Off = TCP only</string>
+    <string name="real_ping_desc">Tests through the core. Off = TCP only</string>
     <string name="ping_url">Ping test URL</string>
     <string name="notif_speed">Show speed in notification</string>
     <string name="log_level">Log level</string>
