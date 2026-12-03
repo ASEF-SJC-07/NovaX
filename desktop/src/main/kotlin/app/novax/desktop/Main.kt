@@ -145,7 +145,14 @@ private fun validate(file: File, engine: Engine) {
     when (engine) {
         Engine.CLASH -> {
             require(file.extension.lowercase() in setOf("yaml", "yml")) { "برای Mihomo فایل YAML انتخاب کنید" }
-            require(Yaml().load<Any>(file.readText()) is Map<*, *>) { "ساختار YAML باید یک شیء باشد" }
+            val root = Yaml().load<Any>(file.readText()) as? Map<*, *>
+                ?: error("ساختار YAML باید یک شیء باشد")
+            val hasProxies = (root["proxies"] as? List<*>)?.isNotEmpty() == true
+            val hasProviders = (root["proxy-providers"] as? Map<*, *>)?.isNotEmpty() == true
+            val hasGroups = (root["proxy-groups"] as? List<*>)?.isNotEmpty() == true
+            require(hasProxies || hasProviders || hasGroups) {
+                "این YAML پروفایل معتبر Mihomo نیست؛ بخش proxies، proxy-providers یا proxy-groups پیدا نشد"
+            }
         }
         Engine.XRAY -> {
             require(file.extension.lowercase() == "json") { "برای Xray فایل JSON انتخاب کنید" }
@@ -191,12 +198,40 @@ private class CoreRunner {
         } else {
             Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+        // Keep relative provider/cache paths anchored to the directory of the imported
+        // profile. The YAML itself is copied into the app workspace so the user's file
+        // is never modified.
+        val profileDir = config.absoluteFile.parentFile ?: home
         val args = if (engine == Engine.XRAY) listOf(binary.absolutePath, "run", "-c", target.absolutePath)
-            else listOf(binary.absolutePath, "-d", home.absolutePath, "-f", target.absolutePath)
-        process = ProcessBuilder(args).directory(home).redirectErrorStream(true)
-            .redirectOutput(File(home, "core.log")).start()
-        Thread.sleep(700)
-        check(process?.isAlive == true) { "هسته اجرا نشد؛ فایل ${File(home, "core.log")} را بررسی کنید" }
+            else listOf(binary.absolutePath, "-d", profileDir.absolutePath, "-f", target.absolutePath)
+
+        val logFile = File(home, "core.log")
+        if (engine == Engine.CLASH) {
+            val checkLog = File(home, "mihomo-check.log")
+            val checkArgs = listOf(binary.absolutePath, "-t", "-d", profileDir.absolutePath, "-f", target.absolutePath)
+            val checker = ProcessBuilder(checkArgs).directory(profileDir)
+                .redirectErrorStream(true).redirectOutput(checkLog).start()
+            val completed = checker.waitFor(20, TimeUnit.SECONDS)
+            if (!completed) {
+                checker.destroyForcibly()
+                error("اعتبارسنجی YAML بیش از ۲۰ ثانیه طول کشید؛ گزارش: ${checkLog.absolutePath}")
+            }
+            if (checker.exitValue() != 0) {
+                val detail = checkLog.takeIf { it.isFile }?.readText()?.takeLast(4000).orEmpty()
+                error("Mihomo کانفیگ را نپذیرفت: ${detail.ifBlank { checkLog.absolutePath }}")
+            }
+        }
+
+        process = ProcessBuilder(args).directory(profileDir).redirectErrorStream(true)
+            .redirectOutput(logFile).start()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+        while (process?.isAlive == true && System.nanoTime() < deadline) {
+            Thread.sleep(200)
+        }
+        check(process?.isAlive == true) {
+            val detail = logFile.takeIf { it.isFile }?.readText()?.takeLast(4000).orEmpty()
+            "هسته پس از شروع متوقف شد: ${detail.ifBlank { logFile.absolutePath }}"
+        }
     }
 
     fun enableSystemProxy(port: Int) {
