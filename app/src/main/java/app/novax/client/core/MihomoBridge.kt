@@ -24,6 +24,13 @@ object MihomoBridge {
     fun init(context: Context) {
         if (initialized) return
         appContext = context.applicationContext
+        // AndroidLibClashLite requires gomobile context setup before Libclash.init().
+        // The Go runtime is shared with the Xray AAR, so initialize its Seq context first.
+        val seqClass = Class.forName("go.Seq")
+        // gomobile generates setContext as package-private, not public; getMethod() cannot find it.
+        seqClass.getDeclaredMethod("setContext", Context::class.java).apply {
+            isAccessible = true
+        }.invoke(null, appContext)
         Class.forName("libclash.AndroidPlatform")
             .getMethod("initialize", Context::class.java).invoke(null, appContext)
         api = Class.forName("libclash.Libclash")
