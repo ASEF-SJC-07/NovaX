@@ -41,10 +41,10 @@ private fun DesktopUi() {
     MaterialTheme {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("NovaX", style = MaterialTheme.typography.headlineLarge)
-            Text("کلاینت دسکتاپ • Xray و Clash / Mihomo")
+            Text("برنامهٔ دسکتاپ • موتورهای Xray و Mihomo")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(engine == Engine.XRAY, { if (!running) { engine = Engine.XRAY; config = null; tun = false } }, label = { Text("Xray") })
-                FilterChip(engine == Engine.CLASH, { if (!running) { engine = Engine.CLASH; config = null } }, label = { Text("Clash / Mihomo") })
+                FilterChip(engine == Engine.CLASH, { if (!running) { engine = Engine.CLASH; config = null } }, label = { Text("Mihomo") })
             }
             Button(enabled = !running, onClick = {
                 val dialog = FileDialog(null as Frame?, "انتخاب کانفیگ", FileDialog.LOAD)
@@ -144,7 +144,7 @@ private fun validate(file: File, engine: Engine) {
     require(file.isFile) { "فایل پیدا نشد" }
     when (engine) {
         Engine.CLASH -> {
-            require(file.extension.lowercase() in setOf("yaml", "yml")) { "برای Clash فایل YAML انتخاب کنید" }
+            require(file.extension.lowercase() in setOf("yaml", "yml")) { "برای Mihomo فایل YAML انتخاب کنید" }
             require(Yaml().load<Any>(file.readText()) is Map<*, *>) { "ساختار YAML باید یک شیء باشد" }
         }
         Engine.XRAY -> {
