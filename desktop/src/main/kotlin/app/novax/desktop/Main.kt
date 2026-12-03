@@ -247,6 +247,7 @@ private fun wireGuardConfToSingBoxJson(file: File, localProxyPort: Int = 7890): 
         ?: error("پورت Endpoint نامعتبر است")
     val allowed = required(peer, "allowedips", "AllowedIPs").split(",").map { it.trim() }.filter { it.isNotEmpty() }
     val psk = peer["presharedkey"]?.takeIf { it.isNotBlank() }
+    val reserved = peer["reserved"]?.split(",")?.map { it.trim().toIntOrNull() ?: error("Reserved نامعتبر است") }
     val keepalive = peer["persistentkeepalive"]?.toIntOrNull()?.takeIf { it > 0 }
     val mtu = iface["mtu"]?.toIntOrNull()?.takeIf { it in 576..9000 }
     return buildString {
@@ -259,6 +260,10 @@ private fun wireGuardConfToSingBoxJson(file: File, localProxyPort: Int = 7890): 
         append("\"peers\":[{\"address\":").append(quote(split.first))
         append(",\"port\":$serverPort,\"public_key\":").append(quote(publicKey))
         if (psk != null) append(",\"pre_shared_key\":").append(quote(psk))
+        if (reserved != null) {
+            require(reserved.size == 3 && reserved.all { it in 0..255 }) { "Reserved باید سه عدد بین ۰ تا ۲۵۵ باشد" }
+            append(",\"reserved\":").append(reserved.joinToString(prefix = "[", postfix = "]"))
+        }
         append(",\"allowed_ips\":").append(array(allowed))
         if (keepalive != null) append(",\"persistent_keepalive_interval\":$keepalive")
         append("}]}],\"route\":{\"final\":\"wg-ep\"}}")
