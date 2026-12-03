@@ -25,8 +25,13 @@ val verifyReleaseSigning by tasks.registering {
             throw GradleException("Permanent release keystore does not exist or is empty.")
         }
 
-        val keyStore = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType())
-        keystoreFile.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
+        val keyStore = listOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
+            runCatching {
+                java.security.KeyStore.getInstance(type).also { candidate ->
+                    keystoreFile.inputStream().use { candidate.load(it, storePassword.toCharArray()) }
+                }
+            }.getOrNull()
+        } ?: throw GradleException("The permanent release keystore could not be opened as JKS or PKCS12.")
         if (!keyStore.containsAlias(alias) || !keyStore.isKeyEntry(alias)) {
             throw GradleException("The configured release key alias is missing or is not a private-key entry.")
         }
