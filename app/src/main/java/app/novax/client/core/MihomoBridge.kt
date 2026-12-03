@@ -82,6 +82,18 @@ object MihomoBridge {
         tunCallback = callback
     }
 
+    /** Capture the underlying network DNS before Android establishes the VPN interface. */
+    fun notifyPhysicalDns() {
+        val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return
+        val servers = manager.getLinkProperties(network)?.dnsServers.orEmpty()
+            .mapNotNull { address ->
+                val host = address.hostAddress?.substringBefore('%') ?: return@mapNotNull null
+                if (host.contains(':')) "[$host]:53" else "$host:53"
+            }
+        if (servers.isNotEmpty()) invoke("notifyDnsChanged", servers.joinToString(","))
+    }
+
     fun loadProfile(yaml: String) {
         val directory = File(appContext.filesDir, "mihomo/profile").apply { mkdirs() }
         File(directory, "config.yaml").writeText(yaml)
@@ -99,6 +111,9 @@ object MihomoBridge {
         invoke("load", completion, directory.absolutePath)
         check(latch.await(45, TimeUnit.SECONDS)) { "بارگذاری کانفیگ Mihomo بیش از حد طول کشید" }
         check(errorText == null) { "بارگذاری کانفیگ Mihomo ناموفق بود: $errorText" }
+        // Do not report a successful import as a running engine unless the in-process API responds.
+        val state = invoke("queryTunnelState")?.toString().orEmpty()
+        check(state.contains("\"mode\"")) { "موتور Mihomo پس از بارگذاری آماده نشد: $state" }
     }
 
     fun startTun(fd: Int, ipv6: Boolean) {
