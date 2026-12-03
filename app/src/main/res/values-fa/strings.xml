@@ -22,7 +22,7 @@
     <string name="local_config_group">کانفیگ</string>
     <string name="no_subscription_nodes">هنوز سروری برای این سابسکریپشن دریافت نشده است.</string>
     <string name="empty_title">اینجا هنوز خالیه</string>
-    <string name="empty_hint">لینک vless:// vmess:// trojan:// ss:// یا آدرس سابسکریپشن یا کانفیگ JSON کامل Xray یا فایل YAML کلش رو وارد کن.</string>
+    <string name="empty_hint">لینک vless:// vmess:// trojan:// ss:// یا آدرس سابسکریپشن یا کانفیگ JSON کامل Xray یا فایل YAML میهُمو رو وارد کن.</string>
     <string name="subscriptions">سابسکریپشن‌ها</string>
     <string name="sub_name">نام (اختیاری)</string>
     <string name="sub_url">آدرس سابسکریپشن</string>
@@ -105,7 +105,7 @@
     <string name="block_ads_desc">به geosite.dat نیاز داره (بیلد گیت‌هاب اضافه‌اش می‌کنه)</string>
     <string name="direct_domains">دامنه‌های مستقیم</string>
     <string name="block_domains">دامنه‌های مسدود</string>
-    <string name="domains_hint">با کاما جدا کنید، مثلا example.com, geosite:google</string>
+    <string name="domains_hint">با کاما جدا کنید، مثلا example.com, geosite:category-ads-all</string>
     <string name="domestic_dns">DNS داخلی (برای دور زدن ایران)</string>
     <string name="reset_settings">بازنشانی تنظیمات</string>
     <string name="reset_confirm">برای بازنشانی دوباره بزنید</string>
@@ -129,7 +129,7 @@
     <string name="traffic_stats_note">شمارندهٔ زندهٔ بایت‌های هر خروجی از هستهٔ Xray؛ سربار پروتکل هم حساب می‌شود و حجم خالص دادهٔ برنامه نیست.</string>
     <string name="cloudflare_outbound">مسیر اصلی</string>
     <string name="bridge_outbound">خروجی کانفیگ کمکی</string>
-    <string name="bridge_fallback_desc">هر ۲۰ ثانیه سلامت کلودفلر چک میشه</string>
+    <string name="bridge_fallback_desc">سلامت مسیر اصلی را هر ۲۰ ثانیه بررسی می‌کند</string>
     <string name="bridge_dns">DNS از طریق پل</string>
     <string name="bridge_udp">UDP از طریق پل</string>
     <string name="bridge_udp_desc">تماس صوتی/تصویری و بازی</string>
