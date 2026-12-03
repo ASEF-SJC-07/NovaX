@@ -22,7 +22,7 @@
     <string name="local_config_group">Config</string>
     <string name="no_subscription_nodes">No servers have been loaded for this subscription yet.</string>
     <string name="empty_title">Nothing here yet</string>
-    <string name="empty_hint">Paste a vless:// vmess:// trojan:// ss:// link, a subscription URL, a full Xray JSON config, or a Clash YAML file.</string>
+    <string name="empty_hint">Paste a vless:// vmess:// trojan:// ss:// link, a subscription URL, a full Xray JSON config, or a Mihomo YAML file.</string>
     <string name="subscriptions">Subscriptions</string>
     <string name="sub_name">Name (optional)</string>
     <string name="sub_url">Subscription URL</string>
@@ -105,7 +105,7 @@
     <string name="block_ads_desc">Needs geosite.dat (bundled by the GitHub build)</string>
     <string name="direct_domains">Direct domains</string>
     <string name="block_domains">Blocked domains</string>
-    <string name="domains_hint">Comma separated, e.g. example.com, geosite:google</string>
+    <string name="domains_hint">Comma separated, e.g. example.com, geosite:category-ads-all</string>
     <string name="domestic_dns">Domestic DNS (for Bypass Iran)</string>
     <string name="reset_settings">Reset settings</string>
     <string name="reset_confirm">Tap again to reset</string>
