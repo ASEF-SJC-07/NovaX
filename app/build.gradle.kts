@@ -3,6 +3,49 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystorePath = providers.environmentVariable("NOVAX_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("NOVAX_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("NOVAX_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("NOVAX_KEY_PASSWORD").orNull
+
+val verifyReleaseSigning by tasks.registering {
+    group = "verification"
+    description = "Validates the permanent NovaX release keystore and signing key."
+    doLast {
+        fun required(name: String, value: String?): String =
+            value?.takeIf { it.isNotBlank() }
+                ?: throw GradleException("Permanent release signing is required: $name is missing.")
+
+        val path = required("NOVAX_KEYSTORE_PATH", releaseKeystorePath)
+        val storePassword = required("NOVAX_KEYSTORE_PASSWORD", releaseKeystorePassword)
+        val alias = required("NOVAX_KEY_ALIAS", releaseKeyAlias)
+        val keyPassword = required("NOVAX_KEY_PASSWORD", releaseKeyPassword)
+        val keystoreFile = file(path)
+        if (!keystoreFile.isFile || keystoreFile.length() == 0L) {
+            throw GradleException("Permanent release keystore does not exist or is empty.")
+        }
+
+        val keyStore = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType())
+        keystoreFile.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
+        if (!keyStore.containsAlias(alias) || !keyStore.isKeyEntry(alias)) {
+            throw GradleException("The configured release key alias is missing or is not a private-key entry.")
+        }
+        if (keyStore.getKey(alias, keyPassword.toCharArray()) == null) {
+            throw GradleException("The configured release key password could not unlock the key.")
+        }
+        logger.lifecycle("Permanent release signing validated (alias: $alias).")
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("assemble", ignoreCase = true) ||
+        name.startsWith("bundle", ignoreCase = true)) {
+        if (name.contains("Release", ignoreCase = true)) {
+            dependsOn(verifyReleaseSigning)
+        }
+    }
+}
+
 android {
     namespace = "app.novax.client"
     compileSdk = 34
@@ -29,25 +72,20 @@ android {
 
     signingConfigs {
         create("stableRelease") {
-            val keystorePath = System.getenv("NOVAX_KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("NOVAX_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("NOVAX_KEY_ALIAS")
-                keyPassword = System.getenv("NOVAX_KEY_PASSWORD")
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                storeFile = file(releaseKeystorePath)
             }
+            storePassword = releaseKeystorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Use the persistent CI keystore when configured; debug signing is only a bootstrap fallback.
-            signingConfig = if (System.getenv("NOVAX_KEYSTORE_PATH").isNullOrBlank()) {
-                signingConfigs.getByName("debug")
-            } else {
-                signingConfigs.getByName("stableRelease")
-            }
+            // Release builds are always signed with the permanent key. There is no debug fallback.
+            signingConfig = signingConfigs.getByName("stableRelease")
         }
     }
 
