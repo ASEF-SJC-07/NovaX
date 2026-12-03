@@ -97,7 +97,7 @@ private fun DesktopUi() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !running && config != null, onClick = {
                     try {
-                        runner.start(engine, config!!, tun)
+                        runner.start(engine, config!!, tun, port.toIntOrNull() ?: error("پورت نامعتبر است"))
                         if (systemProxy) runner.enableSystemProxy(port.toIntOrNull() ?: error("پورت نامعتبر است"))
                         running = true
                         status = "هسته فعال است. گزارش اجرا: %USERPROFILE%\\.novax\\core.log"
@@ -206,14 +206,15 @@ private fun validate(file: File, engine: Engine) {
 
 
 /** Convert a standard single-peer WireGuard profile into a sing-box 1.14+ endpoint config. */
-private fun wireGuardConfToSingBoxJson(file: File): String {
+private fun wireGuardConfToSingBoxJson(file: File, localProxyPort: Int = 7890): String {
     val sections = linkedMapOf<String, MutableMap<String, String>>()
     var section = ""
     file.readLines().forEach { raw ->
         val line = raw.substringBefore("#").substringBefore(";").trim()
         if (line.isEmpty()) return@forEach
         if (line.startsWith("[") && line.endsWith("]")) {
-            section = line.substring(1, line.length - 1).trim().lowercase()
+            val nextSection = line.substring(1, line.length - 1).trim().lowercase()
+            section = if (nextSection == "peer" && sections.containsKey("peer")) "ignored-peer" else nextSection
             sections.getOrPut(section) { linkedMapOf() }
         } else if (section.isNotEmpty() && "=" in line) {
             val key = line.substringBefore("=").trim().lowercase()
@@ -228,6 +229,7 @@ private fun wireGuardConfToSingBoxJson(file: File): String {
     fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
     fun array(values: List<String>) = values.joinToString(prefix = "[", postfix = "]") { quote(it) }
 
+    require(localProxyPort in 1..65535) { "پورت پراکسی نامعتبر است" }
     val addresses = required(iface, "address", "Address").split(",").map { it.trim() }.filter { it.isNotEmpty() }
     val privateKey = required(iface, "privatekey", "PrivateKey")
     val publicKey = required(peer, "publickey", "PublicKey")
@@ -249,7 +251,7 @@ private fun wireGuardConfToSingBoxJson(file: File): String {
     val mtu = iface["mtu"]?.toIntOrNull()?.takeIf { it in 576..9000 }
     return buildString {
         append("{\"log\":{\"level\":\"info\"},")
-        append("\"inbounds\":[{\"type\":\"mixed\",\"tag\":\"local-in\",\"listen\":\"127.0.0.1\",\"listen_port\":7890}],")
+        append("\"inbounds\":[{\"type\":\"mixed\",\"tag\":\"local-in\",\"listen\":\"127.0.0.1\",\"listen_port\":$localProxyPort}],")
         append("\"endpoints\":[{\"type\":\"wireguard\",\"tag\":\"wg-ep\",\"system\":false,")
         append("\"address\":").append(array(addresses)).append(",")
         append("\"private_key\":").append(quote(privateKey)).append(",")
@@ -284,7 +286,7 @@ private class CoreRunner {
         return target
     }
 
-    fun start(engine: Engine, config: File, tun: Boolean) {
+    fun start(engine: Engine, config: File, tun: Boolean, proxyPort: Int) {
         check(process?.isAlive != true) { "یک هسته از قبل فعال است" }
         require(!tun || engine == Engine.CLASH) { "TUN فقط توسط Mihomo پشتیبانی می‌شود" }
         val binary = installBundledCore(engine)
@@ -308,7 +310,7 @@ private class CoreRunner {
                 Engine.CLASH -> target.writeText(mihomoYamlText(config))
                 Engine.XRAY -> Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 Engine.SINGBOX -> {
-                    val json = if (config.extension.equals("conf", true)) wireGuardConfToSingBoxJson(config) else config.readText()
+                    val json = if (config.extension.equals("conf", true)) wireGuardConfToSingBoxJson(config, proxyPort) else config.readText()
                     target.writeText(json)
                 }
             }
