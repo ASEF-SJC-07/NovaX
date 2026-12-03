@@ -28,12 +28,7 @@ object LinkParser {
         if (t.startsWith("{") || t.startsWith("[")) {
             parseJson(t).takeIf { it.isNotEmpty() }?.let { return it }
         }
-        parseClashProfile(t)?.let { return listOf(it) }
-        // Any YAML proxy list must stay intact and run through Mihomo. Converting
-        // nodes one-by-one silently drops protocols/fields that Xray links cannot
-        // represent (for example Hysteria2, TUIC, WireGuard, plugins and providers).
-        parseClashProfile(t, allowProxyListOnly = true)?.let { return listOf(it) }
-        parseClashYaml(t).takeIf { it.isNotEmpty() }?.let { return it }
+        parseClashDocument(t)?.let { return it }
         val direct = t.lines().mapNotNull { parseLine(it) }
         if (direct.isNotEmpty()) return direct
         val decoded = runCatching { b64(t) }.getOrNull() ?: return emptyList()
@@ -41,11 +36,26 @@ object LinkParser {
         if (d.startsWith("{") || d.startsWith("[")) {
             parseJson(d).takeIf { it.isNotEmpty() }?.let { return it }
         }
-        parseClashProfile(d)?.let { return listOf(it) }
-        // Apply the same native-profile-first rule to Base64-wrapped YAML.
-        parseClashProfile(d, allowProxyListOnly = true)?.let { return listOf(it) }
-        parseClashYaml(d).takeIf { it.isNotEmpty() }?.let { return it }
+        parseClashDocument(d)?.let { return it }
         return d.lines().mapNotNull { parseLine(it) }
+    }
+
+    /**
+     * A Clash/Mihomo YAML becomes one server per node, so each can be seen, pinged and picked, and
+     * runs on the Xray core directly (no second hop). The whole YAML is only kept as a native
+     * Mihomo profile when that is the only way to keep something: provider-based documents, or
+     * nodes of a protocol Xray cannot run (Hysteria2, TUIC, WireGuard, plugins, chained dialers).
+     */
+    private fun parseClashDocument(text: String): List<Profile>? {
+        val full = parseClashProfile(text, allowProxyListOnly = true) ?: return null
+        val root = runCatching { Yaml(SafeConstructor(LoaderOptions())).load<Any>(text) as? Map<*, *> }
+            .getOrNull() ?: return null
+        val total = (root["proxies"] as? List<*>)?.size ?: 0
+        val hasProviders = !(root["proxy-providers"] as? Map<*, *>).isNullOrEmpty()
+        val nodes = parseClashYaml(text)
+        if (nodes.isEmpty()) return listOf(full)
+        if (nodes.size >= total && !hasProviders) return nodes
+        return nodes + full.copy(name = "Clash / Mihomo · کامل")
     }
 
     /** Preserve complete Clash documents so groups, rules, providers and DNS reach Mihomo unchanged. */
@@ -99,10 +109,13 @@ object LinkParser {
         if (server.isBlank() || port !in 1..65535) return null
         val fragment = enc(name)
         val uriHost = if (server.contains(':') && !server.startsWith("[")) "[$server]" else server
-        val network = value("network").ifBlank { "tcp" }.lowercase()
-        if (network !in setOf("tcp", "ws", "grpc", "httpupgrade", "xhttp")) return null
-
+        // A node dialed through another proxy cannot be flattened without changing its meaning.
+        if (n["dialer-proxy"] != null) return null
         val ws = nested("ws-opts")
+        val xh = nested("xhttp-opts")
+        val rawNetwork = value("network").ifBlank { "tcp" }.lowercase()
+        val network = if (rawNetwork == "ws" && ws["v2ray-http-upgrade"]?.toString() == "true") "httpupgrade" else rawNetwork
+        if (network !in setOf("tcp", "ws", "grpc", "httpupgrade", "xhttp")) return null
         val wsHeaders = ws["headers"] as? Map<*, *> ?: emptyMap<Any, Any>()
         val grpc = nested("grpc-opts")
         val reality = nested("reality-opts")
@@ -111,9 +124,11 @@ object LinkParser {
         val sni = value("servername").ifBlank { value("sni") }
         val host = wsHeaders["Host"]?.toString()
             ?: wsHeaders["host"]?.toString()
+            ?: xh["host"]?.toString()
             ?: value("ws-headers")
         val path = when (network) {
             "grpc" -> grpc["grpc-service-name"]?.toString().orEmpty()
+            "xhttp" -> xh["path"]?.toString().orEmpty()
             else -> ws["path"]?.toString().orEmpty()
         }
         val common = mutableListOf<String>()
@@ -155,6 +170,7 @@ object LinkParser {
                     .put("net", network).put("tls", if (tls) "tls" else "")
                     .put("host", host).put("path", path).put("sni", sni).put("fp", fp)
                     .put("alpn", alpn)
+                    .put("allowInsecure", if (n["skip-cert-verify"]?.toString() == "true") "1" else "")
                 val encoded = android.util.Base64.encodeToString(j.toString().toByteArray(), android.util.Base64.NO_WRAP)
                 "vmess://$encoded"
             }
@@ -239,6 +255,7 @@ object LinkParser {
             fp = j.optString("fp"),
             alpn = j.optString("alpn"),
             mode = j.optString("type"),
+            allowInsecure = truthy(j.optString("allowInsecure")),
         )
     }
 

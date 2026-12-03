@@ -6,15 +6,47 @@ import org.junit.Test
 
 class LinkParserTest {
     @Test
-    fun proxyOnlyYamlIsPreservedAsNativeMihomoProfile() {
+    fun yamlNodesBecomeSeparateServers() {
         val yaml = """
             proxies:
-              - name: "legacy-ss"
-                type: ss
+              - name: "node-vless"
+                type: vless
                 server: 192.0.2.10
                 port: 443
-                cipher: aes-128-gcm
-                password: test-password
+                uuid: 11111111-2222-3333-4444-555555555555
+                network: ws
+                tls: true
+                servername: example.invalid
+                ws-opts:
+                  path: /ws
+              - name: "node-trojan"
+                type: trojan
+                server: example.invalid
+                port: 443
+                password: pw
+                sni: example.invalid
+        """.trimIndent()
+
+        val profiles = LinkParser.parseAny(yaml)
+
+        assertEquals(listOf("node-vless", "node-trojan"), profiles.map { it.name })
+        assertEquals(listOf("vless", "trojan"), profiles.map { it.type })
+    }
+
+    @Test
+    fun unsupportedNodesAlsoKeepTheFullMihomoProfile() {
+        val yaml = """
+            proxies:
+              - name: "node-vless"
+                type: vless
+                server: 192.0.2.10
+                port: 443
+                uuid: 11111111-2222-3333-4444-555555555555
+                network: ws
+                tls: true
+                servername: example.invalid
+                ws-opts:
+                  path: /ws
               - name: "modern-hysteria"
                 type: hysteria2
                 server: 192.0.2.20
@@ -24,9 +56,9 @@ class LinkParserTest {
 
         val profiles = LinkParser.parseAny(yaml)
 
-        assertEquals(1, profiles.size)
-        assertEquals("clash", profiles.single().type)
-        assertEquals(yaml, profiles.single().link)
+        assertEquals(listOf("vless", "clash"), profiles.map { it.type })
+        assertEquals("node-vless", profiles.first().name)
+        assertEquals(yaml, profiles.last().link)
     }
 
     @Test
