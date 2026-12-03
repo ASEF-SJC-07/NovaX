@@ -218,6 +218,17 @@ jobs:
           if (-not (Test-Path (Join-Path $coreDir "wintun.dll"))) {
             Write-Host "Mihomo archive has no bundled wintun.dll; TUN will require a later packaging step."
           }
+          $singboxZip = Join-Path $env:RUNNER_TEMP "sing-box.zip"
+          Invoke-WebRequest -Uri "https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-amd64.zip" -OutFile $singboxZip
+          $singboxHash = (Get-FileHash -Path $singboxZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($singboxHash -ne "61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924") { throw "sing-box v1.14.7 SHA-256 mismatch." }
+          $singboxExtract = Join-Path $env:RUNNER_TEMP "sing-box"
+          Expand-Archive -Path $singboxZip -DestinationPath $singboxExtract -Force
+          $singboxExe = Get-ChildItem -Path $singboxExtract -Filter "sing-box.exe" -Recurse | Select-Object -First 1
+          if (-not $singboxExe) { throw "sing-box.exe missing from official archive." }
+          Copy-Item $singboxExe.FullName (Join-Path $coreDir "sing-box.exe") -Force
+          Get-ChildItem $singboxExtract -File | Where-Object { $_.Name -match "^(LICENSE|LICENSE\.txt|README\.md)$" } | Copy-Item -Destination $coreDir -Force
+
           Get-ChildItem $coreDir | Select-Object Name,Length | Format-Table -AutoSize
       - uses: gradle/actions/setup-gradle@v4
         with:
