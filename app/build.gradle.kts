@@ -1,3 +1,5 @@
+import java.security.KeyStore
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -25,9 +27,9 @@ val verifyReleaseSigning by tasks.registering {
             throw GradleException("Permanent release keystore does not exist or is empty.")
         }
 
-        val keyStore = listOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
+        val keyStore: KeyStore = listOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
             runCatching {
-                java.security.KeyStore.getInstance(type).also { candidate ->
+                KeyStore.getInstance(type).also { candidate ->
                     keystoreFile.inputStream().use { candidate.load(it, storePassword.toCharArray()) }
                 }
             }.getOrNull()
