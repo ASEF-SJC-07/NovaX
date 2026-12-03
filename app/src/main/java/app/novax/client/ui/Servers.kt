@@ -2,6 +2,9 @@ package app.novax.client.ui
 
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.novax.client.R
+import app.novax.client.core.LinkParser
 import app.novax.client.core.Profile
 import app.novax.client.data.Store
 import com.journeyapps.barcodescanner.ScanContract
@@ -48,6 +52,7 @@ fun ServersScreen() {
     val shown = remember(profiles, pings, st.sortByPing) { Store.sortedProfiles(profiles, pings, st.sortByPing) }
     var menu by remember { mutableStateOf(false) }
     var subDialog by remember { mutableStateOf(false) }
+    var wgDialog by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var busySub by remember { mutableStateOf<String?>(null) }
     var busyAll by remember { mutableStateOf(false) }
@@ -72,6 +77,19 @@ fun ServersScreen() {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r ->
         val c = r.contents
         if (c != null) toastImport(Store.importText(c))
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.size > 2_000_000) "" else String(bytes, Charsets.UTF_8)
+                }
+            }.getOrNull()
+            if (text.isNullOrBlank()) toast(ctx.getString(R.string.nothing_imported))
+            else toastImport(Store.importText(text.removePrefix("\uFEFF")))
+        }
     }
 
     fun paste() {
@@ -140,6 +158,14 @@ fun ServersScreen() {
                                 .setPrompt("").setBeepEnabled(false).setOrientationLocked(false)
                                 .setCaptureActivity(PortraitCaptureActivity::class.java))
                         })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.import_file)) },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) },
+                        onClick = { menu = false; filePicker.launch(arrayOf("*/*")) })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_wireguard)) },
+                        leadingIcon = { Icon(Icons.Rounded.VpnKey, null) },
+                        onClick = { menu = false; wgDialog = true })
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.add_subscription)) },
                         leadingIcon = { Icon(Icons.Rounded.Link, null) },
@@ -230,6 +256,57 @@ fun ServersScreen() {
         }
     }
 
+    if (wgDialog) {
+        var name by remember { mutableStateOf("") }
+        var endpoint by remember { mutableStateOf("") }
+        var priv by remember { mutableStateOf("") }
+        var addr by remember { mutableStateOf("") }
+        var pub by remember { mutableStateOf("") }
+        var psk by remember { mutableStateOf("") }
+        var mtu by remember { mutableStateOf("") }
+        var reserved by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { wgDialog = false },
+            containerColor = Color(0xFF141A2E),
+            title = { Text(stringResource(R.string.add_wireguard), color = TextHi) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NovaField(name, { name = it }, stringResource(R.string.sub_name))
+                    NovaField(endpoint, { endpoint = it }, stringResource(R.string.wg_endpoint), hint = "example.com:51820")
+                    NovaField(priv, { priv = it }, stringResource(R.string.wg_private_key))
+                    NovaField(addr, { addr = it }, stringResource(R.string.wg_address), hint = "172.16.0.2/32, fd00::2/128")
+                    NovaField(pub, { pub = it }, stringResource(R.string.wg_public_key))
+                    NovaField(psk, { psk = it }, stringResource(R.string.wg_psk))
+                    NovaField(mtu, { mtu = it }, "MTU", number = true)
+                    NovaField(reserved, { reserved = it }, "Reserved", hint = "1,2,3")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val conf = buildString {
+                        appendLine("[Interface]")
+                        appendLine("PrivateKey = ${priv.trim()}")
+                        appendLine("Address = ${addr.trim()}")
+                        if (mtu.isNotBlank()) appendLine("MTU = ${mtu.trim()}")
+                        if (reserved.isNotBlank()) appendLine("Reserved = ${reserved.trim()}")
+                        appendLine("[Peer]")
+                        appendLine("PublicKey = ${pub.trim()}")
+                        if (psk.isNotBlank()) appendLine("PresharedKey = ${psk.trim()}")
+                        appendLine("Endpoint = ${endpoint.trim()}")
+                        appendLine("AllowedIPs = 0.0.0.0/0, ::/0")
+                    }
+                    val parsed = LinkParser.parseAny(conf)
+                        .filter { it.type == "wireguard" }
+                        .map { if (name.isNotBlank()) it.copy(name = name.trim()) else it }
+                    val n = Store.addProfiles(parsed)
+                    toastImport(n)
+                    if (n > 0) wgDialog = false
+                }) { Text(stringResource(R.string.save), color = Cyan) }
+            },
+            dismissButton = { TextButton(onClick = { wgDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) } },
+        )
+    }
+
     if (subDialog) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
@@ -268,11 +345,11 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
             Box(
                 Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(protoColor(p.type).copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center,
-            ) { Text(p.type.take(2).uppercase(), color = protoColor(p.type), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+            ) { Text(protoLabel(p.type), color = protoColor(p.type), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${p.type} · ${p.address}:${p.port}", color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(profileSubtitle(p), color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (isBridge) Text(stringResource(R.string.bridge_badge), color = Mint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
             PingChip(ping)

@@ -33,6 +33,7 @@ object ConfigBuilder {
             return listOf(first) to address.ifBlank { null }
         }
         val spec = LinkParser.toSpec(link) ?: throw IllegalArgumentException("Unsupported link")
+        if (spec.type == "wireguard") return listOf(wireGuardOutbound(spec, tag)) to spec.address.ifBlank { null }
         val useClean = cf && s.cleanIp.isNotBlank()
         val frag = cf && s.fragment && spec.security == "tls"
         val list = mutableListOf(proxyOutbound(spec, s, tag, useClean, frag))
@@ -62,7 +63,7 @@ object ConfigBuilder {
             val (bObs, bHost) = outboundsFor(bridgeSpec.link, bridgeSpec.type, bridgeSpec.address, "bridge", s, cf = false)
             bObs.forEach { outbounds.put(it) }
             bridgeHost = bHost
-            if (s.bridgeMode == 1) {
+            if (s.bridgeMode == 1 && outbounds.getJSONObject(0).optString("protocol") != "wireguard") {
                 // Chain: the Cloudflare outbound is dialed *through* the bridge.
                 val main = outbounds.getJSONObject(0)
                 val ss = main.optJSONObject("streamSettings") ?: JSONObject().also { main.put("streamSettings", it) }
@@ -205,6 +206,27 @@ object ConfigBuilder {
             .put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
                 .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
             .toString()
+    }
+
+    /** Xray's built-in WireGuard outbound (supports Cloudflare WARP's `reserved` bytes). */
+    private fun wireGuardOutbound(sp: Spec, tag: String): JSONObject {
+        val host = if (sp.address.contains(':') && !sp.address.startsWith("[")) "[${sp.address}]" else sp.address
+        val allowed = splitList(sp.wgAllowed).ifEmpty { listOf("0.0.0.0/0", "::/0") }
+        val peer = JSONObject()
+            .put("publicKey", sp.wgPublicKey)
+            .put("endpoint", "$host:${sp.port}")
+            .put("allowedIPs", arrOf(allowed))
+        if (sp.wgPsk.isNotBlank()) peer.put("preSharedKey", sp.wgPsk)
+        sp.wgKeepAlive.trim().toIntOrNull()?.takeIf { it > 0 }?.let { peer.put("keepAlive", it) }
+        val settings = JSONObject()
+            .put("secretKey", sp.id)
+            .put("address", arrOf(splitList(sp.wgAddress)))
+            .put("peers", JSONArray().put(peer))
+            .put("mtu", sp.wgMtu.trim().toIntOrNull() ?: 1280)
+            .put("domainStrategy", "ForceIP")
+        val reserved = splitList(sp.wgReserved).mapNotNull { it.toIntOrNull() }
+        if (reserved.size == 3) settings.put("reserved", JSONArray(reserved))
+        return JSONObject().put("tag", tag).put("protocol", "wireguard").put("settings", settings)
     }
 
     private fun fragmentOutbound(s: AppSettings) = JSONObject()

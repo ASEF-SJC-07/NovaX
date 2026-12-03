@@ -142,4 +142,11 @@
     <string name="radar_metrics">%1$d ms · نوسان ±%2$d ms · ازدست‌رفته %3$d%%</string>
     <string name="radar_latency_only">%1$d ms · ازدست‌رفته %2$d%%</string>
     <string name="radar_best">بهترین</string>
+    <string name="import_file">وارد کردن از فایل</string>
+    <string name="add_wireguard">افزودن دستی WireGuard</string>
+    <string name="wg_endpoint">اندپوینت (host:port)</string>
+    <string name="wg_private_key">کلید خصوصی</string>
+    <string name="wg_address">آدرس اینترفیس</string>
+    <string name="wg_public_key">کلید عمومی peer</string>
+    <string name="wg_psk">کلید Preshared (اختیاری)</string>
 </resources>

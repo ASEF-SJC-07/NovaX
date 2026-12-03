@@ -136,6 +136,17 @@ fun PingChip(ms: Long?) {
     )
 }
 
+fun protoLabel(type: String): String = when (type) {
+    "wireguard" -> "WG"; "singbox" -> "SB"; "clash" -> "CL"; else -> type.take(2).uppercase()
+}
+
+/** Profiles that run a whole config file (Mihomo YAML, sing-box JSON) have no single server address. */
+fun profileSubtitle(p: app.novax.client.core.Profile): String = when {
+    p.type == "clash" -> "Clash / Mihomo · YAML"
+    p.type == "singbox" && p.port == 0 -> "sing-box · JSON"
+    else -> "${p.type} · ${p.address}:${p.port}"
+}
+
 fun protoColor(type: String): Color = when (type) {
     "vless" -> Violet; "vmess" -> Cyan; "trojan" -> Rose; "ss" -> Amber; else -> Mint
 }

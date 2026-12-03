@@ -28,6 +28,7 @@ object LinkParser {
         if (t.startsWith("{") || t.startsWith("[")) {
             parseJson(t).takeIf { it.isNotEmpty() }?.let { return it }
         }
+        parseWireGuardConf(t)?.let { return listOf(it) }
         parseClashDocument(t)?.let { return it }
         val direct = t.lines().mapNotNull { parseLine(it) }
         if (direct.isNotEmpty()) return direct
@@ -36,6 +37,7 @@ object LinkParser {
         if (d.startsWith("{") || d.startsWith("[")) {
             parseJson(d).takeIf { it.isNotEmpty() }?.let { return it }
         }
+        parseWireGuardConf(d)?.let { return listOf(it) }
         parseClashDocument(d)?.let { return it }
         return d.lines().mapNotNull { parseLine(it) }
     }
@@ -193,18 +195,124 @@ object LinkParser {
                 for (i in 0 until a.length()) a.optJSONObject(i)?.let { configs.add(it) }
             } else configs.add(JSONObject(t))
         } catch (e: Exception) { return emptyList() }
-        return configs.filter { it.optJSONArray("outbounds") != null }.map { c ->
-            val outs = c.getJSONArray("outbounds")
-            var addr = ""; var port = 0
-            for (i in 0 until outs.length()) {
-                val s = outs.getJSONObject(i).optJSONObject("settings") ?: continue
-                val node = s.optJSONArray("vnext")?.optJSONObject(0) ?: s.optJSONArray("servers")?.optJSONObject(0)
-                if (node != null) { addr = node.optString("address"); port = node.optInt("port"); break }
+        return configs.flatMap { c ->
+            when {
+                isSingBox(c) -> parseSingBox(c)
+                c.optJSONArray("outbounds") != null -> listOf(xrayProfile(c))
+                else -> emptyList()
             }
-            val name = c.optString("remarks").ifBlank { outs.optJSONObject(0)?.optString("tag").orEmpty() }.ifBlank { "JSON config" }
-            Profile(UUID.randomUUID().toString(), name, c.toString(), "json", addr, port)
         }
     }
+
+    private fun xrayProfile(c: JSONObject): Profile {
+        val outs = c.getJSONArray("outbounds")
+        var addr = ""; var port = 0
+        for (i in 0 until outs.length()) {
+            val s = outs.getJSONObject(i).optJSONObject("settings") ?: continue
+            val node = s.optJSONArray("vnext")?.optJSONObject(0) ?: s.optJSONArray("servers")?.optJSONObject(0)
+            if (node != null) { addr = node.optString("address"); port = node.optInt("port"); break }
+        }
+        val name = c.optString("remarks").ifBlank { outs.optJSONObject(0)?.optString("tag").orEmpty() }.ifBlank { "JSON config" }
+        return Profile(UUID.randomUUID().toString(), name, c.toString(), "json", addr, port)
+    }
+
+    /** sing-box outbounds are typed with "type"; Xray's use "protocol". */
+    private fun isSingBox(c: JSONObject): Boolean {
+        val outs = c.optJSONArray("outbounds") ?: return c.optJSONArray("endpoints") != null
+        var typed = false
+        for (i in 0 until outs.length()) {
+            val o = outs.optJSONObject(i) ?: continue
+            if (o.has("protocol")) return false
+            if (o.has("type")) typed = true
+        }
+        return typed
+    }
+
+    private val sbNonNodeTypes = setOf("direct", "block", "dns", "selector", "urltest")
+
+    /**
+     * A sing-box config becomes one server per proxy outbound (each runs as its own minimal config).
+     * The full original config is kept as an extra profile only when something could not be split
+     * out (outbounds chained through `detour`, WireGuard endpoints) or there was nothing to split.
+     */
+    private fun parseSingBox(c: JSONObject): List<Profile> {
+        val outs = c.optJSONArray("outbounds") ?: JSONArray()
+        val result = mutableListOf<Profile>()
+        var candidates = 0
+        for (i in 0 until outs.length()) {
+            val o = outs.optJSONObject(i) ?: continue
+            val type = o.optString("type")
+            if (type in sbNonNodeTypes) continue
+            candidates++
+            val server = o.optString("server")
+            val port = o.optInt("server_port", 0)
+            if (server.isBlank() || port <= 0 || o.has("detour")) continue
+            val node = JSONObject(o.toString()).put("tag", "proxy")
+            node.remove("domain_resolver")
+            val cfg = JSONObject()
+                .put("outbounds", JSONArray().put(node).put(JSONObject().put("type", "direct").put("tag", "direct")))
+                .put("route", JSONObject().put("final", "proxy"))
+            val name = o.optString("tag").ifBlank { "$type · $server:$port" }
+            result += Profile(UUID.randomUUID().toString(), name, cfg.toString(), "singbox", server, port)
+        }
+        if (result.isEmpty() || result.size < candidates || c.optJSONArray("endpoints") != null) {
+            val base = c.optString("remarks").ifBlank { "sing-box" }
+            val name = if (result.isEmpty()) base else "$base · کامل"
+            result += Profile(UUID.randomUUID().toString(), name, c.toString(), "singbox", "sing-box", 0)
+        }
+        return result
+    }
+
+    private fun wgEnc(v: String): String = URLEncoder.encode(v, "UTF-8")
+
+    /**
+     * Parses a standard WireGuard .conf (first [Peer] only) into one server. It is stored as a single-line
+     * wireguard:// link so it can be copied, exported, used as a bridge and refreshed from subscriptions.
+     */
+    fun parseWireGuardConf(text: String, nameHint: String = ""): Profile? = runCatching {
+        if (!text.contains("[Interface]", true) || !text.contains("[Peer]", true)) return null
+        var section = ""
+        val iface = HashMap<String, String>()
+        val peers = ArrayList<HashMap<String, String>>()
+        for (raw in text.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue
+            if (line.startsWith("[")) {
+                section = line.trim('[', ']').trim().lowercase()
+                if (section == "peer") peers.add(HashMap())
+                continue
+            }
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val key = line.substring(0, eq).trim().lowercase()
+            val value = line.substring(eq + 1).trim()
+            when (section) {
+                "interface" -> iface[key] = value
+                "peer" -> peers.lastOrNull()?.put(key, value)
+            }
+        }
+        val peer = peers.firstOrNull() ?: return null
+        val priv = iface["privatekey"].orEmpty()
+        val pub = peer["publickey"].orEmpty()
+        val endpoint = peer["endpoint"].orEmpty()
+        if (priv.isBlank() || pub.isBlank() || endpoint.isBlank()) return null
+        val (host, port) = splitHostPort(endpoint)
+        if (host.isBlank()) return null
+
+        val q = mutableListOf<String>()
+        iface["address"]?.takeIf { it.isNotBlank() }?.let { q += "address=" + wgEnc(it) }
+        q += "publickey=" + wgEnc(pub)
+        peer["presharedkey"]?.takeIf { it.isNotBlank() }?.let { q += "presharedkey=" + wgEnc(it) }
+        iface["mtu"]?.takeIf { it.isNotBlank() }?.let { q += "mtu=" + wgEnc(it) }
+        (iface["reserved"] ?: peer["reserved"])?.takeIf { it.isNotBlank() }?.let { q += "reserved=" + wgEnc(it) }
+        peer["persistentkeepalive"]?.takeIf { it.isNotBlank() }?.let { q += "keepalive=" + wgEnc(it) }
+        peer["allowedips"]?.takeIf { it.isNotBlank() }?.let { q += "allowedips=" + wgEnc(it) }
+
+        val name = nameHint.ifBlank { "WireGuard · $host" }
+        val hostPart = if (host.contains(':')) "[$host]" else host
+        val link = "wireguard://${wgEnc(priv)}@$hostPart:$port?${q.joinToString("&")}#${wgEnc(name)}"
+        Profile(UUID.randomUUID().toString(), name, link, "wireguard", host, port)
+    }.getOrNull()
 
     fun parseLine(raw: String): Profile? {
         val line = raw.trim()
@@ -225,6 +333,7 @@ object LinkParser {
             l.startsWith("vless://", true) -> vlessLike(l, "vless")
             l.startsWith("trojan://", true) -> vlessLike(l, "trojan")
             l.startsWith("ss://", true) -> shadowsocks(l)
+            l.startsWith("wireguard://", true) || l.startsWith("wg://", true) -> wireguard(l)
             else -> null
         }
     }
@@ -301,6 +410,24 @@ object LinkParser {
             mode = u.q["mode"].orEmpty(),
             pbk = u.q["pbk"].orEmpty(), sid = u.q["sid"].orEmpty(), spx = u.q["spx"].orEmpty(),
             allowInsecure = truthy(u.q["allowInsecure"]) || truthy(u.q["insecure"]),
+        )
+    }
+
+    /** wireguard://PRIVATEKEY@host:port?address=..&publickey=..[&presharedkey=..&mtu=..&reserved=1,2,3]#name */
+    private fun wireguard(link: String): Spec {
+        val u = parseUri(link)
+        // '+' in a base64 key may have been decoded as a space.
+        fun key(v: String?) = v.orEmpty().trim().replace(' ', '+')
+        return Spec(
+            type = "wireguard", name = u.name, address = u.host, port = u.port,
+            id = key(u.user),
+            wgAddress = (u.q["address"] ?: u.q["ip"]).orEmpty(),
+            wgPublicKey = key(u.q["publickey"] ?: u.q["public_key"] ?: u.q["peer_public_key"]),
+            wgPsk = key(u.q["presharedkey"] ?: u.q["psk"] ?: u.q["pre_shared_key"]),
+            wgMtu = u.q["mtu"].orEmpty(),
+            wgReserved = u.q["reserved"].orEmpty(),
+            wgKeepAlive = (u.q["keepalive"] ?: u.q["persistentkeepalive"]).orEmpty(),
+            wgAllowed = (u.q["allowedips"] ?: u.q["allowed_ips"]).orEmpty(),
         )
     }
 

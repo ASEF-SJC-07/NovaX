@@ -74,7 +74,7 @@ object Store {
         return bad.size
     }
 
-    fun exportAll(): String = profiles.value.filter { it.type != "json" }.joinToString("\n") { it.link }
+    fun exportAll(): String = profiles.value.filter { it.type !in setOf("json", "clash", "singbox") }.joinToString("\n") { it.link }
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
@@ -189,6 +189,9 @@ object Store {
         profiles.value.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
+                    // Whole-config profiles and UDP-only WireGuard have no TCP endpoint to probe:
+                    // leave them unmeasured instead of marking them failed.
+                    if (p.type == "clash" || p.type == "singbox" || (p.type == "wireguard" && !real)) return@withPermit
                     val latency = if (real && p.type != "clash") {
                         runCatching {
                             CoreBridge.measureDelay(

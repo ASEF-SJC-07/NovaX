@@ -99,7 +99,7 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
                         color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (selected != null) Text(
-                        if (selected.type == "clash") "Clash / Mihomo · YAML profile" else "${selected.type} · ${selected.address}:${selected.port}",
+                        profileSubtitle(selected),
                         color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -122,6 +122,8 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
                             color = TextLo, fontSize = 12.sp,
                         )
                     }
+                }
+                run {
                     val cloudflare = outboundTraffic["proxy"] ?: (0L to 0L)
                     val auxiliary = outboundTraffic["bridge"] ?: (0L to 0L)
                     Spacer(Modifier.height(12.dp))

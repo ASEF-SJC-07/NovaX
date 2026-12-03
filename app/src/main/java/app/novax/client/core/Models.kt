@@ -6,7 +6,7 @@ data class Profile(
     val id: String,
     val name: String,
     val link: String,          // original share link, or the full Xray JSON for type == "json"
-    val type: String,          // vless | vmess | trojan | ss | json
+    val type: String,          // vless | vmess | trojan | ss | wireguard | json (Xray) | clash (Mihomo) | singbox
     val address: String,
     val port: Int,
     val subId: String? = null,
@@ -102,6 +102,14 @@ data class Spec(
     val sid: String = "",
     val spx: String = "",
     val allowInsecure: Boolean = false,
+    // WireGuard (type == "wireguard"); the private key is kept in [id]
+    val wgAddress: String = "",
+    val wgPublicKey: String = "",
+    val wgPsk: String = "",
+    val wgMtu: String = "",
+    val wgReserved: String = "",
+    val wgKeepAlive: String = "",
+    val wgAllowed: String = "",
 )
 
 fun fmtBytes(b: Long): String = when {

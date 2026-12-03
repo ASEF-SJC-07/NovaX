@@ -67,6 +67,54 @@ jobs:
               out.chmod(0o755)
               print(abi, "<-", name, "sha256", digest)
           PY
+      - name: Download official sing-box Android executables
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Leave empty to use the newest stable release; set a tag (e.g. v1.12.0) to pin the version.
+          SINGBOX_TAG: ""
+        run: |
+          set -euo pipefail
+          if [ -n "$SINGBOX_TAG" ]; then
+            URL="https://api.github.com/repos/SagerNet/sing-box/releases/tags/$SINGBOX_TAG"
+          else
+            URL="https://api.github.com/repos/SagerNet/sing-box/releases/latest"
+          fi
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$URL" -o singbox-release.json
+          python3 - <<'PY'
+          import hashlib, io, json, tarfile, urllib.request
+          from pathlib import Path
+
+          rel = json.load(open("singbox-release.json"))
+          print("sing-box release:", rel["tag_name"])
+          assets = {a["name"]: a["browser_download_url"] for a in rel["assets"]}
+          # SHA-256 of each downloaded .tar.gz. Empty = not pinned yet: copy the value from the build log.
+          PINNED = {"arm64-v8a": "", "armeabi-v7a": "", "x86_64": ""}
+          wanted = {"arm64-v8a": "android-arm64", "armeabi-v7a": "android-armv7", "x86_64": "android-amd64"}
+          for abi, token in wanted.items():
+              names = sorted((n for n in assets if token in n and n.endswith(".tar.gz") and "legacy" not in n), key=len)
+              if not names:
+                  raise SystemExit(f"No sing-box asset for {abi}. Available: {sorted(assets)}")
+              name = names[0]
+              raw = urllib.request.urlopen(urllib.request.Request(assets[name])).read()
+              digest = hashlib.sha256(raw).hexdigest()
+              if PINNED.get(abi):
+                  if digest != PINNED[abi]:
+                      raise SystemExit(f"{name}: SHA-256 mismatch (expected {PINNED[abi]}, got {digest})")
+              else:
+                  print(f"::warning::sing-box {abi} is not hash-pinned. Set PINNED['{abi}'] = '{digest}' in the workflow.")
+              with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+                  member = next((m for m in tf.getmembers() if m.isfile() and Path(m.name).name == "sing-box"), None)
+                  if member is None:
+                      raise SystemExit(f"{name} has no sing-box executable inside")
+                  exe = tf.extractfile(member).read()
+              if exe[:4] != b"\x7fELF":
+                  raise SystemExit(f"{name}: sing-box is not an ELF executable")
+              out = Path("app/src/main/jniLibs") / abi / "libsingbox.so"
+              out.parent.mkdir(parents=True, exist_ok=True)
+              out.write_bytes(exe)
+              out.chmod(0o755)
+              print(abi, "<-", name, "sha256", digest)
+          PY
       - name: Configure release signing
         env:
           NOVAX_KEYSTORE_BASE64: ${{ secrets.NOVAX_KEYSTORE_BASE64 }}

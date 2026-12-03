@@ -61,17 +61,21 @@ class NovaVpnService : VpnService() {
         try {
             cleanupCore()
             val st = Store.settings.value
-            if (st.autoBest && Store.selectedProfile()?.type != "clash") {
+            if (st.autoBest && Store.selectedProfile()?.type !in setOf("clash", "singbox")) {
                 if (Store.pings.value.isEmpty()) runCatching { withTimeout(15000) { Store.pingAll() } }
                 Store.bestProfile()?.let { Store.select(it.id) }
             }
             val profile = Store.selectedProfile() ?: error("No server selected")
             val isMihomo = profile.type == "clash"
+            val isSingBox = profile.type == "singbox"
             // Xray owns the TUN in both cases. For a Clash YAML it forwards everything to the
             // Mihomo child process, which then applies the YAML's groups and rules.
             CoreBridge.init(applicationContext)
             val cfg = if (isMihomo) {
                 val port = MihomoBridge.start(applicationContext, profile.link, CoreBridge.assetsDir(this))
+                ConfigBuilder.buildForMihomo(port, st)
+            } else if (isSingBox) {
+                val port = SingBoxBridge.start(applicationContext, profile.link)
                 ConfigBuilder.buildForMihomo(port, st)
             } else {
                 ConfigBuilder.build(profile, st, CoreBridge.assetsDir(this))
@@ -88,7 +92,7 @@ class NovaVpnService : VpnService() {
             Store.vpn.value = VpnState.Connected
             retries = 0
             val label = if (st.bridgeOn && st.bridgeLink.isNotBlank()) "${profile.name} ⇄ bridge" else profile.name
-            startStats(label, st.notifSpeed, st.bridgeOn && st.bridgeLink.isNotBlank(), st.bridgeMode, isMihomo)
+            startStats(label, st.notifSpeed, st.bridgeOn && st.bridgeLink.isNotBlank(), st.bridgeMode, isMihomo || isSingBox)
         } catch (e: CancellationException) {
             cleanupCore(); throw e
         } catch (e: Throwable) {
@@ -100,7 +104,7 @@ class NovaVpnService : VpnService() {
                 delay(1500)
                 if (!stopping) { connect(); return }
             }
-            Store.vpn.value = VpnState.Error(describeFailure(e, Store.selectedProfile()?.type == "clash"))
+            Store.vpn.value = VpnState.Error(describeFailure(e, Store.selectedProfile()?.type in setOf("clash", "singbox")))
             finish()
         }
     }
@@ -115,7 +119,7 @@ class NovaVpnService : VpnService() {
         val nativeMissing = chain.any {
             it is UnsatisfiedLinkError || it is NoClassDefFoundError || it is ClassNotFoundException
         }
-        return if (mihomo && nativeMissing) "هستهٔ Mihomo اجرا نشد — $text" else text
+        return if (mihomo && nativeMissing) "هستهٔ جانبی (Mihomo / sing-box) اجرا نشد — $text" else text
     }
 
     private fun buildTun(st: AppSettings, mihomo: Boolean): ParcelFileDescriptor? {
@@ -158,7 +162,7 @@ class NovaVpnService : VpnService() {
                 val up: Long
                 val down: Long
                 if (mihomo) {
-                    val current = MihomoBridge.queryTrafficTotal()
+                    val current = if (SingBoxBridge.isRunning()) SingBoxBridge.queryTrafficTotal() else MihomoBridge.queryTrafficTotal()
                     up = (current.first - lastMihomo.first).coerceAtLeast(0L)
                     down = (current.second - lastMihomo.second).coerceAtLeast(0L)
                     lastMihomo = current
@@ -201,6 +205,7 @@ class NovaVpnService : VpnService() {
         statsJob = null
         CoreBridge.stop()
         MihomoBridge.stop()
+        SingBoxBridge.stop()
         runCatching { tun?.close() }
         tun = null
         val fd = coreFd
