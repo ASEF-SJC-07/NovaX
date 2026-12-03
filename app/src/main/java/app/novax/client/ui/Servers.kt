@@ -46,6 +46,7 @@ fun ServersScreen() {
     val clipboard = LocalClipboardManager.current
     val profiles by Store.profiles.collectAsStateWithLifecycle()
     val subs by Store.subs.collectAsStateWithLifecycle()
+    val expandedSubs by Store.expandedSubs.collectAsStateWithLifecycle()
     val sel by Store.selectedId.collectAsStateWithLifecycle()
     val pings by Store.pings.collectAsStateWithLifecycle()
     val st by Store.settings.collectAsStateWithLifecycle()
@@ -56,7 +57,6 @@ fun ServersScreen() {
     var testing by remember { mutableStateOf(false) }
     var busySub by remember { mutableStateOf<String?>(null) }
     var busyAll by remember { mutableStateOf(false) }
-    val expandedSubs = remember { mutableStateMapOf<String, Boolean>() }
     var configExpanded by remember { mutableStateOf(true) }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
@@ -199,7 +199,7 @@ fun ServersScreen() {
                 val expanded = expandedSubs[sub.id] ?: true
                 GlassCard(Modifier.fillMaxWidth()) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { expandedSubs[sub.id] = !expanded }.padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().clickable { Store.setSubscriptionExpanded(sub.id, !expanded) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Violet)
