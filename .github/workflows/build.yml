@@ -307,6 +307,18 @@ jobs:
           done
           echo "Named assets:"
           ls -la ../release-named
+      - name: Require Windows installers in every release
+        run: |
+          set -euo pipefail
+          test -s release-named/NovaX-Windows-10-11-x64.exe || {
+            echo "::error::Windows EXE is missing. Refusing to publish a release without Windows."
+            exit 1
+          }
+          test -s release-named/NovaX-Windows-10-11-x64.msi || {
+            echo "::error::Windows MSI is missing. Refusing to publish a release without Windows."
+            exit 1
+          }
+          echo "Verified mandatory Windows EXE and MSI release assets."
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
