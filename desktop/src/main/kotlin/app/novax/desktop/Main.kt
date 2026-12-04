@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 private enum class Engine(val label: String) {
@@ -108,7 +109,7 @@ private fun DesktopUi(initialFile: String?) {
                             freeStaged.clear()
                         } catch (cancelled: CancellationException) {
                             val keep = freeKeepOnCancel
-                            val saved = if (keep) FreeConfigBatch.saveToLibrary(freeStaged.toList()) else 0
+                            val saved = if (keep) withContext(NonCancellable) { FreeConfigBatch.saveToLibrary(freeStaged.toList()) } else 0
                             if (!keep) freeStaged.clear()
                             freeProgress = if (keep) "متوقف شد؛ " + saved + " کانفیگ سالمِ این نوبت اضافه شد." else "این نوبت لغو شد؛ کانفیگ‌های موقت حذف شدند."
                             if (keep && saved > 0) status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
