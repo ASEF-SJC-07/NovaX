@@ -39,10 +39,8 @@ compose.desktop {
             packageVersion = appVersion
             description = "NovaX dual-core proxy client"
             vendor = "NovaX"
-            // Windows icon belongs to the Windows-specific distribution DSL.
-            windows {
-                iconFile.set(project.file("icon.ico"))
-            }
+            // No custom Windows icon is configured until desktop/icon.ico is added.
+            // This avoids making the native packaging task depend on a missing file.
         }
     }
 }
