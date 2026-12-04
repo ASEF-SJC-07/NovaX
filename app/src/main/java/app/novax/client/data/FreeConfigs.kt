@@ -198,9 +198,12 @@ object FreeConfigs {
                     }
                 }.awaitAll()
             }
+            ensureActive()
             tested += batch.size
             for (hit in results.filterNotNull()) {
+                ensureActive()
                 lock.withLock {
+                    ensureActive()
                     working += hit
                     onWorking(hit.first, hit.second)
                 }
