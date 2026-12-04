@@ -62,6 +62,15 @@ tasks.configureEach {
     }
 }
 
+// Auto version: each CI run becomes 1.1.<run_number>. Tags starting with v override the name.
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val taggedVersion = System.getenv("GITHUB_REF_NAME")
+    ?.takeIf { it.startsWith("v") }
+    ?.removePrefix("v")
+val appVersionCode = ciRunNumber ?: 1
+val appVersionName = taggedVersion
+    ?: if (ciRunNumber != null) "1.1.$ciRunNumber" else "1.1.0-local"
+
 android {
     namespace = "app.novax.client"
     compileSdk = 34
@@ -70,11 +79,8 @@ android {
         applicationId = "app.novax.client"
         minSdk = 26
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = System.getenv("GITHUB_REF_NAME")
-            ?.takeIf { it.startsWith("v") }
-            ?.removePrefix("v")
-            ?: "1.1.0-build.${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     splits {
