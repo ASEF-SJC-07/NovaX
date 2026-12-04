@@ -39,8 +39,10 @@ compose.desktop {
             packageVersion = appVersion
             description = "NovaX dual-core proxy client"
             vendor = "NovaX"
-            // App icon for Windows EXE/MSI and desktop shortcut
-            iconFile.set(project.file("icon.ico"))
+            // Windows icon belongs to the Windows-specific distribution DSL.
+            windows {
+                iconFile.set(project.file("icon.ico"))
+            }
         }
     }
 }
