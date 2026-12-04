@@ -1,4 +1,3 @@
-# Brand logo assembled from parts
-from logo_a import PART as A
-from logo_b import PART as B
-B64 = A + B
+# Placeholder — replace with real logo pipeline later.
+# generate_icons.py falls back to adaptive XML if B64 is empty.
+B64 = ""

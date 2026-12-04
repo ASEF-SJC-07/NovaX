@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
-"""Generate Android/desktop launcher icons from branding logo data."""
+"""Generate Android/desktop launcher icons from branding logo when available."""
 from __future__ import annotations
 import base64, io, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "branding"))
-from logo_data import B64  # noqa: E402
+
+try:
+    from logo_data import B64
+except Exception:
+    B64 = ""
+
+if not B64:
+    print("No embedded logo B64; skipping raster icon generation (adaptive XML icon is used).")
+    # Still create a simple desktop ico-less placeholder note
+    raise SystemExit(0)
 
 try:
     from PIL import Image
