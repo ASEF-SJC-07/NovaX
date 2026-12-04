@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Generate Android/desktop launcher icons from branding/novax_logo.png.b64"""
+"""Generate Android/desktop launcher icons from branding logo data."""
 from __future__ import annotations
-import base64
-import io
+import base64, io, sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "branding"))
+from logo_data import B64  # noqa: E402
 
 try:
     from PIL import Image
 except ImportError:
-    import subprocess, sys
+    import subprocess
     subprocess.check_call([sys.executable, "-m", "pip", "install", "pillow", "-q"])
     from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
-B64 = ROOT / "branding" / "novax_logo.png.b64"
-if not B64.exists():
-    raise SystemExit(f"missing {B64}")
-im = Image.open(io.BytesIO(base64.b64decode(B64.read_text()))).convert("RGBA")
+im = Image.open(io.BytesIO(base64.b64decode(B64))).convert("RGBA")
 
 def save(path: Path, size: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
