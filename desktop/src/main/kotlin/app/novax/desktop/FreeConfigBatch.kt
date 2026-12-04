@@ -37,8 +37,8 @@ internal object FreeConfigBatch {
 
     private fun download(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 12_000
+        connection.connectTimeout = 2_500
+        connection.readTimeout = 2_500
         connection.setRequestProperty("User-Agent", "NovaX/1.0")
         connection.instanceFollowRedirects = true
         return connection.inputStream.use { input ->
