@@ -185,7 +185,7 @@ object Store {
             saveProfiles()
         }
         freeFound.value = emptyList()
-        fresh.size
+        return fresh.size
     }
 
     fun discardFreeBatch() {
