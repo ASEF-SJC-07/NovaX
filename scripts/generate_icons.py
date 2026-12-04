@@ -19,8 +19,7 @@ except ImportError:
     subprocess.check_call([sys.executable, "-m", "pip", "install", "pillow", "-q"])
     from PIL import Image, ImageFile
 
-# The legacy embedded JPEG is truncated, but Pillow can recover its decoded
-# raster. Keep the recovered pixels as the single source for every platform.
+# The legacy embedded JPEG is truncated; recover its decoded raster.
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 raw = base64.b64decode(B64)
 with Image.open(io.BytesIO(raw)) as source:
@@ -45,13 +44,15 @@ for folder, size in {
 }.items():
     save(ROOT / "app/src/main/res" / folder / "ic_launcher.png", size)
 
+# Use a distinct resource name: ic_launcher_foreground.xml already exists
+# in the source tree, and Android rejects a PNG with the same resource name.
 fg_size = 432
 fg = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
 logo = im.resize((int(fg_size * 0.78), int(fg_size * 0.78)), Image.Resampling.LANCZOS)
 ox = (fg_size - logo.size[0]) // 2
 oy = (fg_size - logo.size[1]) // 2
 fg.paste(logo, (ox, oy), logo)
-fg_path = ROOT / "app/src/main/res/drawable/ic_launcher_foreground.png"
+fg_path = ROOT / "app/src/main/res/drawable/ic_launcher_foreground_bitmap.png"
 fg_path.parent.mkdir(parents=True, exist_ok=True)
 fg.save(fg_path)
 print("wrote", fg_path)
