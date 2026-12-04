@@ -2,8 +2,17 @@ plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.compose") version "1.6.11"
 }
+
+// Auto version: each CI run becomes 1.1.<run_number>. Local builds fall back to 1.1.0.
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val taggedVersion = System.getenv("GITHUB_REF_NAME")
+    ?.takeIf { it.startsWith("v") }
+    ?.removePrefix("v")
+val appVersion = taggedVersion
+    ?: if (ciRunNumber != null) "1.1.$ciRunNumber" else "1.1.0"
+
 group = "app.novax"
-version = "0.0.1"
+version = appVersion
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -27,7 +36,7 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi
             )
             packageName = "NovaX"
-            packageVersion = "0.0.1"
+            packageVersion = appVersion
             description = "NovaX dual-core proxy client"
             vendor = "NovaX"
         }
