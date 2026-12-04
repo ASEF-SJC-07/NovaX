@@ -16,6 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate app icons from branding logo
+        run: |
+          python3 -m pip install --user pillow -q
+          python3 scripts/generate_icons.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,10 +45,7 @@ jobs:
           from pathlib import Path
 
           assets = {a["name"]: a["browser_download_url"] for a in json.load(open("mihomo-release.json"))["assets"]}
-          # SHA-256 of each downloaded .gz. Empty = not pinned yet: copy the value from the
-          # build log ("... sha256 <hash>") into here so a swapped upstream file fails the build.
           PINNED = {"arm64-v8a": "", "armeabi-v7a": "", "x86_64": ""}
-          # ABI -> substring that identifies the official Android build for it
           wanted = {"arm64-v8a": "android-arm64", "armeabi-v7a": "android-arm", "x86_64": "android-amd64"}
           for abi, token in wanted.items():
               names = sorted((n for n in assets if token in n and n.endswith(".gz") and "-go1" not in n), key=len)
@@ -70,7 +71,6 @@ jobs:
       - name: Download official sing-box Android executables
         env:
           GH_TOKEN: ${{ github.token }}
-          # Leave empty to use the newest stable release; set a tag (e.g. v1.12.0) to pin the version.
           SINGBOX_TAG: ""
         run: |
           set -euo pipefail
@@ -87,7 +87,6 @@ jobs:
           rel = json.load(open("singbox-release.json"))
           print("sing-box release:", rel["tag_name"])
           assets = {a["name"]: a["browser_download_url"] for a in rel["assets"]}
-          # SHA-256 of each downloaded .tar.gz. Empty = not pinned yet: copy the value from the build log.
           PINNED = {"arm64-v8a": "", "armeabi-v7a": "", "x86_64": ""}
           wanted = {"arm64-v8a": "android-arm64", "armeabi-v7a": "android-arm", "x86_64": "android-amd64"}
           for abi, token in wanted.items():
@@ -121,8 +120,7 @@ jobs:
           NOVAX_KEYSTORE_PASSWORD: ${{ secrets.NOVAX_KEYSTORE_PASSWORD }}
           NOVAX_KEY_ALIAS: ${{ secrets.NOVAX_KEY_ALIAS }}
           NOVAX_KEY_PASSWORD: ${{ secrets.NOVAX_KEY_PASSWORD }}
-          # The official repository must always sign with the permanent key.
-          REQUIRE_SIGNING: ${{ github.repository_owner == 'ASEF-SJC-07' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+          REQUIRE_SIGNING: ${{ (github.repository_owner == 'ASEF-SJC-07' || github.repository_owner == 'NovaxTunnel') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
           set -euo pipefail
           if [ -z "${NOVAX_KEYSTORE_BASE64:-}" ] || [ -z "${NOVAX_KEYSTORE_PASSWORD:-}" ] || [ -z "${NOVAX_KEY_ALIAS:-}" ] || [ -z "${NOVAX_KEY_PASSWORD:-}" ]; then
@@ -160,8 +158,6 @@ jobs:
           EXPECTED="$(keytool -exportcert -alias "$NOVAX_KEY_ALIAS" -keystore "$NOVAX_KEYSTORE_PATH" -storepass "$NOVAX_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
           for apk in app/build/outputs/apk/release/*.apk; do
             "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apksigner.txt" 2>&1
-            # apksigner output wording can vary across Android build-tools versions.
-            # Extract the SHA-256 fingerprint itself rather than depending on a full label.
             ACTUAL="$(grep -i 'SHA-256' "$RUNNER_TEMP/apksigner.txt" | grep -Eo '([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}|[[:xdigit:]]{64}' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]' || true)"
             if [ -z "$ACTUAL" ]; then
               echo "::error::Could not parse APK signer SHA-256 fingerprint for $(basename "$apk"). apksigner output follows:"
@@ -181,6 +177,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate app icons from branding logo
+        shell: pwsh
+        run: |
+          python -m pip install --user pillow -q
+          python scripts/generate_icons.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -224,9 +225,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          # Leave empty for the newest stable release; set a tag (e.g. v1.12.0) to pin the version.
           SINGBOX_TAG: ""
-          # SHA-256 of the downloaded zip. Empty = not pinned yet: copy the value from this step's log.
           SINGBOX_SHA256: ""
         run: |
           $ErrorActionPreference = "Stop"
@@ -280,12 +279,57 @@ jobs:
           pattern: NovaX-*
           merge-multiple: true
           path: release-assets
+      - name: Rename assets with clear platform labels
+        run: |
+          set -euo pipefail
+          mkdir -p release-named
+          cd release-assets
+          if [ -f app-arm64-v8a-release.apk ]; then
+            cp app-arm64-v8a-release.apk ../release-named/NovaX-Android-arm64-v8a.apk
+          fi
+          if [ -f app-armeabi-v7a-release.apk ]; then
+            cp app-armeabi-v7a-release.apk ../release-named/NovaX-Android-armeabi-v7a-32bit.apk
+          fi
+          if [ -f app-x86_64-release.apk ]; then
+            cp app-x86_64-release.apk ../release-named/NovaX-Android-x86_64.apk
+          fi
+          if [ -f app-universal-release.apk ]; then
+            cp app-universal-release.apk ../release-named/NovaX-Android-universal.apk
+          fi
+          for f in *.exe; do
+            [ -e "$f" ] || continue
+            cp "$f" ../release-named/NovaX-Windows-10-11-x64.exe
+          done
+          for f in *.msi; do
+            [ -e "$f" ] || continue
+            cp "$f" ../release-named/NovaX-Windows-10-11-x64.msi
+          done
+          echo "Named assets:"
+          ls -la ../release-named
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.1.{0}', github.run_number) }}
           name: NovaX ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('1.1.{0}', github.run_number) }}
+          body: |
+            ## Downloads
+
+            ### Android
+            | File | Platform |
+            |------|----------|
+            | `NovaX-Android-arm64-v8a.apk` | Android 64-bit (arm64) — most phones |
+            | `NovaX-Android-armeabi-v7a-32bit.apk` | Android 32-bit (armeabi-v7a) |
+            | `NovaX-Android-x86_64.apk` | Android x86_64 (emulators / some tablets) |
+            | `NovaX-Android-universal.apk` | Android universal (all ABIs) |
+
+            ### Windows
+            | File | Platform |
+            |------|----------|
+            | `NovaX-Windows-10-11-x64.exe` | Windows 10 / 11 — 64-bit (x64) installer |
+            | `NovaX-Windows-10-11-x64.msi` | Windows 10 / 11 — 64-bit (x64) MSI |
+
+            > Windows builds are **64-bit only**. 32-bit Windows is not supported.
           generate_release_notes: true
           prerelease: false
           make_latest: true
-          files: release-assets/**
+          files: release-named/**
