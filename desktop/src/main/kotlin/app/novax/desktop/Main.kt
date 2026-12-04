@@ -85,6 +85,7 @@ private fun DesktopUi(initialFile: String?) {
 
             var freeBusy by remember { mutableStateOf(false) }
             var freeKeepOnCancel by remember { mutableStateOf(false) }
+            var freeCanceling by remember { mutableStateOf(false) }
             var freeProgress by remember { mutableStateOf("") }
             val freeStaged = remember { mutableStateListOf<String>() }
             var freeJob by remember { mutableStateOf<Job?>(null) }
@@ -96,6 +97,7 @@ private fun DesktopUi(initialFile: String?) {
                     freeStaged.clear()
                     freeProgress = "آماده‌سازی دریافت…"
                     freeKeepOnCancel = false
+                    freeCanceling = false
                     freeBusy = true
                     freeJob = scope.launch {
                         try {
@@ -120,19 +122,20 @@ private fun DesktopUi(initialFile: String?) {
                             freeBusy = false
                             freeJob = null
                             freeKeepOnCancel = false
+                            freeCanceling = false
                         }
                     }
                 }) { Text(if (freeBusy) "در حال دریافت…" else "دریافت و آزمایش رایگان") }
                 Button(
-                    enabled = freeBusy,
+                    enabled = freeBusy && !freeCanceling,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = { freeKeepOnCancel = false; freeJob?.cancel() }
-                ) { Text("لغو و حذف این نوبت") }
+                    onClick = { freeCanceling = true; freeKeepOnCancel = false; freeProgress = "در حال لغو و حذف نوبت فعلی…"; freeJob?.cancel() }
+                ) { Text(if (freeCanceling) "در حال لغو…" else "لغو و حذف این نوبت") }
                 Button(
-                    enabled = freeBusy,
+                    enabled = freeBusy && !freeCanceling,
                     colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32)),
-                    onClick = { freeKeepOnCancel = true; freeJob?.cancel() }
-                ) { Text("لغو و افزودن (" + freeStaged.size + ")") }
+                    onClick = { freeCanceling = true; freeKeepOnCancel = true; freeProgress = "در حال لغو؛ کانفیگ‌های سالم فعلی در حال افزودن…"; freeJob?.cancel() }
+                ) { Text(if (freeCanceling) "در حال لغو…" else "لغو و افزودن (" + freeStaged.size + ")") }
             }
             if (freeProgress.isNotBlank() || freeBusy) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {

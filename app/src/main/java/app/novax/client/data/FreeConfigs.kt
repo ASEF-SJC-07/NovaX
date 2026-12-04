@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -147,7 +148,7 @@ object FreeConfigs {
             SOURCES.mapIndexed { index, url ->
                 async {
                     ensureActive()
-                    val parsed = runCatching { parse(download(url)) }.getOrDefault(emptyList())
+                    val parsed = runCatching { parse(runInterruptible { download(url) }) }.getOrDefault(emptyList())
                     ensureActive()
                     val done = sourceDone.incrementAndGet()
                     onProgress("دریافت منابع: $done از ${SOURCES.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
@@ -192,7 +193,8 @@ object FreeConfigs {
                                 CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), url)
                             }.getOrDefault(-1L) else -1L
                             val ms = measured.takeIf { it in 1..MAX_LATENCY_MS }
-                                ?: tcpPing(p.address, p.port)
+                                ?: runInterruptible { tcpPing(p.address, p.port) }
+                            coroutineContext.ensureActive()
                             if (ms in 1..MAX_LATENCY_MS) p to ms else null
                         }
                     }

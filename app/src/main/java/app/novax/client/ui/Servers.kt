@@ -316,6 +316,7 @@ fun ServersScreen() {
         val status by Store.freeStatus.collectAsStateWithLifecycle()
         val found by Store.freeFound.collectAsStateWithLifecycle()
         var running by remember { mutableStateOf(false) }
+        var canceling by remember { mutableStateOf(false) }
         var freeJob by remember { mutableStateOf<Job?>(null) }
         AlertDialog(
             onDismissRequest = { if (!running) freeDialog = false },
@@ -325,9 +326,9 @@ fun ServersScreen() {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.free_intro), color = TextLo, fontSize = 13.sp)
                     Text(stringResource(R.string.free_warning), color = Amber, fontSize = 13.sp)
-                    if (running) {
+                    if (running || canceling) {
                         GlassCard(Modifier.fillMaxWidth()) {
-                            Text(status.ifBlank { "در حال آماده‌سازی منابع…" }, color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (canceling) "در حال لغو؛ کمی صبر کن…" else status.ifBlank { "در حال آماده‌سازی منابع…" }, color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             LinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth(),
                                 color = Mint,
@@ -345,33 +346,39 @@ fun ServersScreen() {
                 }
             },
             confirmButton = {
-                if (running) {
+                if (running || canceling) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
+                        TextButton(enabled = !canceling, onClick = {
+                            canceling = true
                             val current = freeJob
+                            current?.cancel()
                             scope.launch {
-                                current?.cancelAndJoin()
+                                current?.join()
                                 Store.discardFreeBatch()
                                 running = false
                                 freeJob = null
+                                canceling = false
                                 freeDialog = false
                                 toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
                             }
                         }) { Text("لغو و حذف این نوبت", color = Rose) }
-                        TextButton(onClick = {
+                        TextButton(enabled = !canceling, onClick = {
+                            canceling = true
                             val current = freeJob
+                            current?.cancel()
                             scope.launch {
-                                current?.cancelAndJoin()
+                                current?.join()
                                 val n = Store.addFreeBatch()
                                 running = false
                                 freeJob = null
+                                canceling = false
                                 freeDialog = false
                                 toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
                             }
                         }) { Text("لغو و افزودن (${found.size})", color = Mint) }
                     }
                 } else {
-                    TextButton(onClick = {
+                    TextButton(enabled = !canceling, onClick = {
                         Store.discardFreeBatch()
                         running = true
                         freeJob = scope.launch {
@@ -394,7 +401,7 @@ fun ServersScreen() {
                 }
             },
             dismissButton = {
-                if (!running) {
+                if (!running && !canceling) {
                     TextButton(onClick = { freeDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) }
                 }
             },
