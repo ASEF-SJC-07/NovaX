@@ -142,7 +142,7 @@ internal object FreeConfigBatch {
                             onHealthy(link)
                         }
                         val done = completed.incrementAndGet()
-                        onProgress("$done از $total بررسی شد • \${healthy.get()} اتصال TCP پاسخ‌گو")
+                        onProgress("$done از $total بررسی شد • ${healthy.get()} اتصال TCP پاسخ‌گو")
                     }
                 }
             }.awaitAll()
