@@ -67,7 +67,7 @@
     <string name="clipboard_empty">کلیپ‌بورد خالیه</string>
     <string name="notif_disconnect">قطع اتصال</string>
     <string name="vpn_denied">اجازه VPN داده نشد</string>
-    <string name="ping_note">پینگ = تأخیر واقعی از داخل هسته</string>
+    <string name="ping_note">پینگ = تأخیر واقعی از داخل هسته (تست موازی سریع)</string>
     <string name="disconnecting">در حال قطع…</string>
     <string name="total_since_connect">مجموع این اتصال: %1$s</string>
     <string name="bridge_active">حالت پل فعاله</string>
@@ -151,7 +151,7 @@
     <string name="wg_public_key">کلید عمومی peer</string>
     <string name="wg_psk">کلید Preshared (اختیاری)</string>
     <string name="free_configs">کانفیگ رایگان</string>
-    <string name="free_intro">کانفیگ‌های رایگان عمومی را از منابع مختلف (از جمله منابع ایرانی) جمع می‌کند، هر کانفیگ را فقط یک‌بار تست می‌کند و سالم‌ها را به‌محض پیدا شدن اضافه می‌کند. هر وقت خواستید می‌توانید لغو کنید؛ کانفیگ‌های پیدا‌شده می‌مانند. سقف حداکثری هم وجود ندارد.</string>
+    <string name="free_intro">کانفیگ‌های رایگان را از منابع عمومی و جمع‌کننده‌های تلگرام (ایرانی و جهانی) جمع می‌کند، هر کانفیگ را فقط یک‌بار تست می‌کند و سالم‌ها را به‌محض پیدا شدن اضافه می‌کند. هر وقت خواستید می‌توانید لغو کنید؛ کانفیگ‌های پیدا‌شده می‌مانند. سقف حداکثری وجود ندارد.</string>
     <string name="free_warning">کانفیگ‌های رایگان توسط ما تأیید یا رد نمی‌شوند.</string>
     <string name="free_start">پیدا کردن و تست</string>
     <string name="free_fetching">در حال دریافت از %1$d منبع...</string>
