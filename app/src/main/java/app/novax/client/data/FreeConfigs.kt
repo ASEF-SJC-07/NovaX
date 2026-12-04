@@ -24,6 +24,7 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -140,12 +141,16 @@ object FreeConfigs {
         onProgress: (String) -> Unit,
         onWorking: suspend (Profile, Long) -> Unit = { _, _ -> },
     ): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
-        onProgress(ctx.getString(R.string.free_fetching, SOURCES.size))
+        val sourceDone = AtomicInteger(0)
+        onProgress("آماده‌سازی دریافت از ${SOURCES.size} منبع…")
         val lists = coroutineScope {
-            SOURCES.map { url ->
+            SOURCES.mapIndexed { index, url ->
                 async {
                     ensureActive()
-                    runCatching { parse(download(url)) }.getOrDefault(emptyList())
+                    val parsed = runCatching { parse(download(url)) }.getOrDefault(emptyList())
+                    val done = sourceDone.incrementAndGet()
+                    onProgress("دریافت منابع: $done از ${SOURCES.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
+                    parsed
                 }
             }.awaitAll()
         }
