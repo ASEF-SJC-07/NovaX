@@ -1,7 +1,7 @@
 name: Build NovaX
 on:
   push:
-    branches: [main, master]
+    branches: ['**']
     tags: ['v*']
   pull_request:
     branches: [main, master]
@@ -260,6 +260,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Embed remote free-sources URL
+        shell: pwsh
+        run: |
+          $u = "https://raw.githubusercontent.com/${{ github.repository }}/main/free-sources.json"
+          Set-Content -Path desktop/src/main/resources/remote.txt -Value $u -NoNewline
       - name: Build Windows desktop packages
         run: gradle :desktop:packageReleaseExe :desktop:packageReleaseMsi --stacktrace
       - uses: actions/upload-artifact@v4

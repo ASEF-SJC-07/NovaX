@@ -158,4 +158,6 @@
     <string name="free_testing">Tested %1$d / %2$d · %3$d working</string>
     <string name="free_added_n">%1$d working free config(s) added</string>
     <string name="free_none">No working free config was found. Check your connection and try again.</string>
+    <string name="nav_free">Free</string>
+    <string name="sec_appearance">Appearance</string>
 </resources>

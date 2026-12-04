@@ -152,12 +152,13 @@ object Store {
                 .also { subs.value = subs.value + it; saveSubs() }
 
     /** Discover into a temporary batch. Nothing is written to the user's server list yet. */
-    suspend fun discoverFree(): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
+    suspend fun discoverFree(sources: List<String> = FreeConfigs.SOURCES): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
         freeFound.value = emptyList()
         try {
             FreeConfigs.fetchAndTest(
                 ctx = appCtx,
                 st = settings.value,
+                sources = sources,
                 onProgress = { freeStatus.value = it },
                 onWorking = { profile, ms ->
                     freeFound.update { current ->
@@ -186,6 +187,43 @@ object Store {
         }
         freeFound.value = emptyList()
         return fresh.size
+    }
+
+    /** Adds a one-tap free subscription once; returns the existing one if the URL is already there. */
+    fun addFreeSubscription(name: String, url: String): Pair<Subscription, Boolean> {
+        subs.value.firstOrNull { it.url == url }?.let { return it to false }
+        return addSub(name, url) to true
+    }
+
+    /**
+     * Registers a free Cloudflare WARP device. With [endpoints] of size > 1 every endpoint is tested
+     * through the core and the fastest one is kept (falls back to the first when testing is unavailable).
+     */
+    suspend fun addWarp(endpoints: List<String>): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val first = endpoints.first()
+        val conf = Warp.generate(first)
+        fun profileFor(ep: String) = LinkParser.parseAny(conf.replace("Endpoint = $first", "Endpoint = $ep")).firstOrNull()
+        var best = first
+        if (endpoints.size > 1) {
+            val real = runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
+            if (real) {
+                val dir = CoreBridge.assetsDir(appCtx)
+                val url = settings.value.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" }
+                val scored = coroutineScope {
+                    endpoints.map { ep ->
+                        async {
+                            val ms = runCatching {
+                                CoreBridge.measureDelay(ConfigBuilder.build(profileFor(ep)!!, settings.value, dir, forTest = true), url)
+                            }.getOrDefault(-1L)
+                            ep to ms
+                        }
+                    }.awaitAll()
+                }
+                scored.filter { it.second > 0 }.minByOrNull { it.second }?.let { best = it.first }
+            }
+        }
+        val parsed = LinkParser.parseAny(conf.replace("Endpoint = $first", "Endpoint = $best")).map { it.copy(name = "WARP • $best") }
+        addProfiles(parsed) to best
     }
 
     fun discardFreeBatch() {
@@ -293,7 +331,7 @@ object Store {
 
     fun resetSettings() {
         val keep = settings.value
-        settings.value = AppSettings(apps = keep.apps, perAppMode = keep.perAppMode, bridgeLink = keep.bridgeLink)
+        settings.value = AppSettings(apps = keep.apps, perAppMode = keep.perAppMode, bridgeLink = keep.bridgeLink, theme = keep.theme, glow = keep.glow)
         sp.edit().putString("settings", settings.value.toJson().toString()).apply()
     }
 
@@ -354,7 +392,7 @@ object Store {
         .put("blockQuic", blockQuic).put("blockAds", blockAds).put("sniffing", sniffing).put("muxConcurrency", muxConcurrency)
         .put("logLevel", logLevel).put("sortByPing", sortByPing).put("autoBest", autoBest).put("realPing", realPing)
         .put("pingUrl", pingUrl).put("autoReconnect", autoReconnect).put("notifSpeed", notifSpeed)
-        .put("domesticDns", domesticDns).put("directDomains", directDomains).put("blockDomains", blockDomains)
+        .put("domesticDns", domesticDns).put("directDomains", directDomains).put("blockDomains", blockDomains).put("theme", theme).put("glow", glow)
 
     private fun loadSettings(): AppSettings {
         val j = try { JSONObject(sp.getString("settings", "{}")!!) } catch (e: Exception) { JSONObject() }
@@ -397,6 +435,8 @@ object Store {
             domesticDns = j.optString("domesticDns", d.domesticDns),
             directDomains = j.optString("directDomains", d.directDomains),
             blockDomains = j.optString("blockDomains", d.blockDomains),
+            theme = j.optInt("theme", d.theme),
+            glow = j.optBoolean("glow", d.glow),
         )
     }
 }

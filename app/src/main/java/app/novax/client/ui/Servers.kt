@@ -44,9 +44,13 @@ class PortraitCaptureActivity : com.journeyapps.barcodescanner.CaptureActivity()
 
 
 private fun copyToClipboard(ctx: Context, text: String) {
-    val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("NovaX", text))
-    Toast.makeText(ctx, ctx.getString(R.string.copied), Toast.LENGTH_SHORT).show()
+    val ok = runCatching {
+        val cm = ctx.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("NovaX", text))
+        // Read back so we only say "copied" when the clipboard really holds the link.
+        cm.primaryClip?.getItemAt(0)?.text?.toString() == text || text.length > 50_000
+    }.getOrDefault(false)
+    Toast.makeText(ctx, if (ok) ctx.getString(R.string.copied) else "کپی نشد", Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -63,7 +67,6 @@ fun ServersScreen() {
     var menu by remember { mutableStateOf(false) }
     var subDialog by remember { mutableStateOf(false) }
     var wgDialog by remember { mutableStateOf(false) }
-    var freeDialog by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var busySub by remember { mutableStateOf<String?>(null) }
     var busyAll by remember { mutableStateOf(false) }
@@ -175,10 +178,6 @@ fun ServersScreen() {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Add, null, tint = TextHi) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.free_configs), color = Mint) },
-                        leadingIcon = { Icon(Icons.Rounded.CardGiftcard, null, tint = Mint) },
-                        onClick = { menu = false; freeDialog = true })
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.paste_clipboard)) },
                         leadingIcon = { Icon(Icons.Rounded.ContentPaste, null) },
@@ -318,94 +317,6 @@ fun ServersScreen() {
         }
     }
 
-    if (freeDialog) {
-        val status by Store.freeStatus.collectAsStateWithLifecycle()
-        val found by Store.freeFound.collectAsStateWithLifecycle()
-        var running by remember { mutableStateOf(false) }
-        var canceling by remember { mutableStateOf(false) }
-        var freeJob by remember { mutableStateOf<Job?>(null) }
-        AlertDialog(
-            onDismissRequest = { if (!running) freeDialog = false },
-            containerColor = Color(0xFF141A2E),
-            title = { Text(stringResource(R.string.free_configs), color = TextHi) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.free_intro), color = TextLo, fontSize = 13.sp)
-                    Text(stringResource(R.string.free_warning), color = Amber, fontSize = 13.sp)
-                    if (running || canceling) {
-                        GlassCard(Modifier.fillMaxWidth()) {
-                            Text(if (canceling) "در حال لغو؛ کمی صبر کن…" else status.ifBlank { "در حال آماده‌سازی منابع…" }, color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Mint,
-                                trackColor = Color.White.copy(alpha = 0.10f),
-                            )
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("کانفیگ سالم پیدا شده", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                Text(found.size.toString(), color = Mint, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Text("موارد پیدا‌شده هنوز ذخیره نشده‌اند؛ خودت انتخاب می‌کنی اضافه شوند یا دور ریخته شوند.", color = TextLo, fontSize = 11.sp)
-                        }
-                    } else if (found.isNotEmpty()) {
-                        Text("${found.size} کانفیگ سالم در نوبت قبلی آمادهٔ افزودن است.", color = Mint, fontSize = 13.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                if (running || canceling) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(enabled = !canceling, onClick = {
-                            canceling = true
-                            freeJob?.cancel()
-                            Store.discardFreeBatch()
-                            running = false
-                            freeJob = null
-                            canceling = false
-                            freeDialog = false
-                            toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
-                        }) { Text("لغو و حذف این نوبت", color = Rose) }
-                        TextButton(enabled = !canceling, onClick = {
-                            canceling = true
-                            freeJob?.cancel()
-                            val n = Store.addFreeBatch()
-                            running = false
-                            freeJob = null
-                            canceling = false
-                            freeDialog = false
-                            toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
-                        }) { Text("لغو و افزودن (${found.size})", color = Mint) }
-                    }
-                } else {
-                    TextButton(enabled = !canceling, onClick = {
-                        Store.discardFreeBatch()
-                        running = true
-                        freeJob = scope.launch {
-                            try {
-                                Store.discoverFree()
-                                val n = Store.addFreeBatch()
-                                toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
-                                freeDialog = false
-                            } catch (_: kotlinx.coroutines.CancellationException) {
-                                // The staged batch remains available for the green action; red clears it.
-                            } catch (e: Exception) {
-                                Store.discardFreeBatch()
-                                toast("دریافت ناموفق بود: ${e.message ?: "خطای نامشخص"}")
-                            } finally {
-                                running = false
-                                freeJob = null
-                            }
-                        }
-                    }) { Text(stringResource(R.string.free_start), color = Cyan) }
-                }
-            },
-            dismissButton = {
-                if (!running && !canceling) {
-                    TextButton(onClick = { freeDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) }
-                }
-            },
-        )
-    }
-
     if (wgDialog) {
         var name by remember { mutableStateOf("") }
         var endpoint by remember { mutableStateOf("") }
@@ -417,7 +328,7 @@ fun ServersScreen() {
         var reserved by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { wgDialog = false },
-            containerColor = Color(0xFF141A2E),
+            containerColor = DialogBg,
             title = { Text(stringResource(R.string.add_wireguard), color = TextHi) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -459,7 +370,7 @@ fun ServersScreen() {
         var url by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { subDialog = false },
-            containerColor = Color(0xFF141A2E),
+            containerColor = DialogBg,
             title = { Text(stringResource(R.string.add_subscription), color = TextHi) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -489,8 +400,9 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
     GlassCard(
         Modifier.fillMaxWidth(),
         onClick = { Store.select(p.id) },
-        backgroundColor = if (selected) Color(0xFF174D2A) else null,
-        borderBrush = if (selected) androidx.compose.ui.graphics.SolidColor(Color(0xFF4CAF50)) else null,
+        backgroundColor = if (selected) Mint.copy(alpha = 0.22f) else null,
+        borderBrush = if (selected) androidx.compose.ui.graphics.SolidColor(Mint) else null,
+        borderWidth = if (selected) 2.dp else 1.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -503,6 +415,10 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
                 Text(profileSubtitle(p), color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (isBridge) Text(stringResource(R.string.bridge_badge), color = Mint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
+            if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = Mint, modifier = Modifier.size(22.dp).padding(end = 2.dp))
+            IconButton(onClick = { copyToClipboard(context, p.link) }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy_link), tint = TextLo, modifier = Modifier.size(18.dp))
+            }
             if (busyPing) CircularProgressIndicator(Modifier.size(18.dp), color = Cyan, strokeWidth = 2.dp)
             else IconButton(onClick = onPing, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Rounded.Speed, stringResource(R.string.test_all), tint = Cyan, modifier = Modifier.size(18.dp))
@@ -514,7 +430,7 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.copy_link)) },
                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                        onClick = { menu = false; copyToClipboard(ctx = context, text = p.link) })
+                        onClick = { menu = false; copyToClipboard(context, p.link) })
                     DropdownMenuItem(
                         text = { Text(stringResource(if (isBridge) R.string.unset_bridge else R.string.set_bridge)) },
                         leadingIcon = { Icon(Icons.Rounded.Hub, null) },
@@ -542,7 +458,7 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
         var name by remember { mutableStateOf(p.name) }
         AlertDialog(
             onDismissRequest = { rename = false },
-            containerColor = Color(0xFF141A2E),
+            containerColor = DialogBg,
             title = { Text(stringResource(R.string.rename), color = TextHi) },
             text = { NovaField(name, { name = it }, stringResource(R.string.sub_name)) },
             confirmButton = {

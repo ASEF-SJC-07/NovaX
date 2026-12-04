@@ -158,4 +158,6 @@
     <string name="free_testing">%1$d از %2$d تست شد · %3$d سالم</string>
     <string name="free_added_n">%1$d کانفیگ رایگان سالم اضافه شد</string>
     <string name="free_none">کانفیگ رایگان سالمی پیدا نشد. اتصال را بررسی کنید و دوباره امتحان کنید.</string>
+    <string name="nav_free">رایگان</string>
+    <string name="sec_appearance">ظاهر برنامه</string>
 </resources>
