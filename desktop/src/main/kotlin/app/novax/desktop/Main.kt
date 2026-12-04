@@ -19,6 +19,9 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 private enum class Engine(val label: String) {
@@ -79,6 +82,60 @@ private fun DesktopUi(initialFile: String?) {
                 if (dialog.file != null) openConfig(File(dialog.directory, dialog.file))
             }) { Text("وارد کردن کانفیگ") }
             Text(config?.absolutePath ?: "فایلی انتخاب نشده است")
+
+            var freeBusy by remember { mutableStateOf(false) }
+            var freeKeepOnCancel by remember { mutableStateOf(false) }
+            var freeProgress by remember { mutableStateOf("") }
+            val freeStaged = remember { mutableStateListOf<String>() }
+            var freeJob by remember { mutableStateOf<Job?>(null) }
+
+            Text("دریافت کانفیگ رایگان", style = MaterialTheme.typography.titleMedium)
+            Text("کانفیگ‌ها ابتدا در یک نوبت موقت جمع‌آوری و با TCP آزمایش می‌شوند؛ فقط پس از پایان یا انتخاب دکمهٔ سبز به کتابخانه اضافه خواهند شد.", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !freeBusy, onClick = {
+                    freeStaged.clear()
+                    freeProgress = "آماده‌سازی دریافت…"
+                    freeKeepOnCancel = false
+                    freeBusy = true
+                    freeJob = scope.launch {
+                        try {
+                            FreeConfigBatch.run(
+                                onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
+                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } }
+                            )
+                            val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
+                            freeProgress = "پایان دریافت؛ " + saved + " کانفیگ جدید به کتابخانه اضافه شد."
+                            status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                            freeStaged.clear()
+                        } catch (cancelled: CancellationException) {
+                            val keep = freeKeepOnCancel
+                            val saved = if (keep) withContext(NonCancellable) { FreeConfigBatch.saveToLibrary(freeStaged.toList()) } else 0
+                            if (!keep) freeStaged.clear()
+                            freeProgress = if (keep) "متوقف شد؛ " + saved + " کانفیگ سالمِ این نوبت اضافه شد." else "این نوبت لغو شد؛ کانفیگ‌های موقت حذف شدند."
+                            if (keep && saved > 0) status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                        } catch (e: Exception) {
+                            freeProgress = "خطا در دریافت: " + (e.message ?: "خطای نامشخص")
+                            freeStaged.clear()
+                        } finally {
+                            freeBusy = false
+                            freeJob = null
+                            freeKeepOnCancel = false
+                        }
+                    }
+                }) { Text(if (freeBusy) "در حال دریافت…" else "دریافت و آزمایش رایگان") }
+                Button(
+                    enabled = freeBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = { freeKeepOnCancel = false; freeJob?.cancel() }
+                ) { Text("لغو و حذف این نوبت") }
+                Button(
+                    enabled = freeBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32)),
+                    onClick = { freeKeepOnCancel = true; freeJob?.cancel() }
+                ) { Text("لغو و افزودن (" + freeStaged.size + ")") }
+            }
+            if (freeProgress.isNotBlank()) Text(freeProgress, style = MaterialTheme.typography.bodyMedium)
+            if (freeBusy) Text(freeStaged.size.toString() + " کانفیگ سالم در نوبت فعلی آمادهٔ تصمیم‌گیری است.", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Button(enabled = config != null && !running && !pingBusy, onClick = {
                     val selected = config ?: return@Button
