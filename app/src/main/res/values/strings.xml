@@ -67,7 +67,7 @@
     <string name="clipboard_empty">Clipboard is empty</string>
     <string name="notif_disconnect">Disconnect</string>
     <string name="vpn_denied">VPN permission denied</string>
-    <string name="ping_note">Latency = real delay through the core</string>
+    <string name="ping_note">Latency = real delay through the core (fast parallel test)</string>
     <string name="disconnecting">Disconnecting…</string>
     <string name="total_since_connect">Total this session: %1$s</string>
     <string name="bridge_active">Bridge mode is on</string>
@@ -151,7 +151,7 @@
     <string name="wg_public_key">Peer public key</string>
     <string name="wg_psk">Preshared key (optional)</string>
     <string name="free_configs">Free configs</string>
-    <string name="free_intro">Collects public free configs from many community lists (including Iran-focused sources), tests each config once, and adds working ones as they are found. You can cancel anytime; already found configs stay. There is no hard maximum.</string>
+    <string name="free_intro">Collects free configs from many public lists and Telegram collectors (Iran-focused and global), tests each config once, and adds working ones as they are found. Cancel anytime; already found configs stay. No hard maximum.</string>
     <string name="free_warning">NovaX does not verify or endorse these free configs.</string>
     <string name="free_start">Find and test</string>
     <string name="free_fetching">Fetching from %1$d sources...</string>
