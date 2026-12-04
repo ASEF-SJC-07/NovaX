@@ -297,14 +297,16 @@ jobs:
           if [ -f app-universal-release.apk ]; then
             cp app-universal-release.apk ../release-named/NovaX-Android-universal.apk
           fi
-          for f in *.exe; do
-            [ -e "$f" ] || continue
-            cp "$f" ../release-named/NovaX-Windows-10-11-x64.exe
-          done
-          for f in *.msi; do
-            [ -e "$f" ] || continue
-            cp "$f" ../release-named/NovaX-Windows-10-11-x64.msi
-          done
+          # Windows artifact preserves its directory tree (exe/ and msi/).
+          # Search recursively instead of assuming installers are at the artifact root.
+          exe="$(find . -type f -iname '*.exe' -print -quit)"
+          msi="$(find . -type f -iname '*.msi' -print -quit)"
+          if [ -n "$exe" ]; then
+            cp "$exe" ../release-named/NovaX-Windows-10-11-x64.exe
+          fi
+          if [ -n "$msi" ]; then
+            cp "$msi" ../release-named/NovaX-Windows-10-11-x64.msi
+          fi
           echo "Named assets:"
           ls -la ../release-named
       - name: Require Windows installers in every release
