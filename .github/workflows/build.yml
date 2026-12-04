@@ -182,6 +182,7 @@ jobs:
         run: |
           python -m pip install --user pillow -q
           python scripts/generate_icons.py
+          if (-not (Test-Path "desktop/icon.ico")) { throw "NovaX Windows icon was not generated from the shared branding logo." }
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
