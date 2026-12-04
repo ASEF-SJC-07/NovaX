@@ -350,31 +350,23 @@ fun ServersScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(enabled = !canceling, onClick = {
                             canceling = true
-                            val current = freeJob
-                            current?.cancel()
-                            scope.launch {
-                                current?.join()
-                                Store.discardFreeBatch()
-                                running = false
-                                freeJob = null
-                                canceling = false
-                                freeDialog = false
-                                toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
-                            }
+                            freeJob?.cancel()
+                            Store.discardFreeBatch()
+                            running = false
+                            freeJob = null
+                            canceling = false
+                            freeDialog = false
+                            toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
                         }) { Text("لغو و حذف این نوبت", color = Rose) }
                         TextButton(enabled = !canceling, onClick = {
                             canceling = true
-                            val current = freeJob
-                            current?.cancel()
-                            scope.launch {
-                                current?.join()
-                                val n = Store.addFreeBatch()
-                                running = false
-                                freeJob = null
-                                canceling = false
-                                freeDialog = false
-                                toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
-                            }
+                            freeJob?.cancel()
+                            val n = Store.addFreeBatch()
+                            running = false
+                            freeJob = null
+                            canceling = false
+                            freeDialog = false
+                            toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
                         }) { Text("لغو و افزودن (${found.size})", color = Mint) }
                     }
                 } else {
