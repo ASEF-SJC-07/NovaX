@@ -87,6 +87,9 @@ object FreeConfigs {
     private val NATIVE_TYPES = setOf("vless", "vmess", "trojan", "ss")
     private const val MAX_BYTES_PER_SOURCE = 8_000_000
     private const val PER_SOURCE = 250
+    private const val MAX_CANDIDATES = 480
+    private const val TARGET_WORKING = 40
+    private const val TEST_BUDGET_MS = 90_000L
     private const val MAX_LATENCY_MS = 3_500L
     private const val TCP_TIMEOUT_MS = 2_000
 
@@ -156,7 +159,8 @@ object FreeConfigs {
                 .take(PER_SOURCE)
         }
         candidates.shuffle()
-        if (candidates.isEmpty()) return@withContext emptyList()
+        val tests = candidates.take(MAX_CANDIDATES)
+        if (tests.isEmpty()) return@withContext emptyList()
 
         val real = runCatching { CoreBridge.init(ctx); CoreBridge.hasRealDelay() }.getOrDefault(false)
         val dir = CoreBridge.assetsDir(ctx)
@@ -165,9 +169,10 @@ object FreeConfigs {
         val working = ArrayList<Pair<Profile, Long>>()
         val lock = Mutex()
         var tested = 0
-        val total = candidates.size
+        val total = tests.size
+        val deadline = System.currentTimeMillis() + TEST_BUDGET_MS
 
-        for (batch in candidates.chunked(if (real) 32 else 96)) {
+        for (batch in tests.chunked(if (real) 32 else 96)) {
             ensureActive()
             val results = coroutineScope {
                 batch.map { p ->
@@ -175,9 +180,13 @@ object FreeConfigs {
                         if (!coroutineContext.isActive) return@async null
                         sem.withPermit {
                             if (!coroutineContext.isActive) return@withPermit null
-                            val ms = if (real) runCatching {
+                            // Prefer a real proxy delay, but do not discard every candidate
+                            // when the bundled core exposes the API yet cannot measure it.
+                            val measured = if (real) runCatching {
                                 CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), url)
-                            }.getOrDefault(-1L) else tcpPing(p.address, p.port)
+                            }.getOrDefault(-1L) else -1L
+                            val ms = measured.takeIf { it in 1..MAX_LATENCY_MS }
+                                ?: tcpPing(p.address, p.port)
                             if (ms in 1..MAX_LATENCY_MS) p to ms else null
                         }
                     }
@@ -191,7 +200,8 @@ object FreeConfigs {
                 }
             }
             onProgress(ctx.getString(R.string.free_testing, tested, total, working.size))
+            if (working.size >= TARGET_WORKING || System.currentTimeMillis() >= deadline) break
         }
-        working.sortedBy { it.second }
+        working.sortedBy { it.second }.take(TARGET_WORKING)
     }
 }
