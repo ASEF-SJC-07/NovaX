@@ -36,6 +36,7 @@ import app.novax.client.data.Store
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 class PortraitCaptureActivity : com.journeyapps.barcodescanner.CaptureActivity()
@@ -313,45 +314,81 @@ fun ServersScreen() {
 
     if (freeDialog) {
         val status by Store.freeStatus.collectAsStateWithLifecycle()
+        val found by Store.freeFound.collectAsStateWithLifecycle()
         var running by remember { mutableStateOf(false) }
         var freeJob by remember { mutableStateOf<Job?>(null) }
         AlertDialog(
-            onDismissRequest = {
-                if (running) {
-                    freeJob?.cancel()
-                    running = false
-                    freeJob = null
-                } else freeDialog = false
-            },
+            onDismissRequest = { if (!running) freeDialog = false },
             containerColor = Color(0xFF141A2E),
             title = { Text(stringResource(R.string.free_configs), color = TextHi) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.free_intro), color = TextLo, fontSize = 13.sp)
                     Text(stringResource(R.string.free_warning), color = Amber, fontSize = 13.sp)
-                    if (running) Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(status.ifBlank { "..." }, color = TextHi, fontSize = 13.sp)
+                    if (running) {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Text(status.ifBlank { "در حال آماده‌سازی منابع…" }, color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Mint,
+                                trackColor = Color.White.copy(alpha = 0.10f),
+                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("کانفیگ سالم پیدا شده", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Text(found.size.toString(), color = Mint, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Text("موارد پیدا‌شده هنوز ذخیره نشده‌اند؛ خودت انتخاب می‌کنی اضافه شوند یا دور ریخته شوند.", color = TextLo, fontSize = 11.sp)
+                        }
+                    } else if (found.isNotEmpty()) {
+                        Text("${found.size} کانفیگ سالم در نوبت قبلی آمادهٔ افزودن است.", color = Mint, fontSize = 13.sp)
                     }
                 }
             },
             confirmButton = {
                 if (running) {
-                    TextButton(onClick = {
-                        freeJob?.cancel()
-                        running = false
-                        freeJob = null
-                    }) { Text(stringResource(R.string.cancel), color = Rose) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            val current = freeJob
+                            scope.launch {
+                                current?.cancelAndJoin()
+                                Store.discardFreeBatch()
+                                running = false
+                                freeJob = null
+                                freeDialog = false
+                                toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
+                            }
+                        }) { Text("لغو و حذف این نوبت", color = Rose) }
+                        TextButton(onClick = {
+                            val current = freeJob
+                            scope.launch {
+                                current?.cancelAndJoin()
+                                val n = Store.addFreeBatch()
+                                running = false
+                                freeJob = null
+                                freeDialog = false
+                                toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
+                            }
+                        }) { Text("لغو و افزودن (${found.size})", color = Mint) }
+                    }
                 } else {
                     TextButton(onClick = {
+                        Store.discardFreeBatch()
                         running = true
                         freeJob = scope.launch {
-                            val n = try { Store.refreshFree() } catch (_: Exception) { 0 }
-                            running = false
-                            freeJob = null
-                            freeDialog = false
-                            toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
+                            try {
+                                Store.discoverFree()
+                                val n = Store.addFreeBatch()
+                                toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
+                                freeDialog = false
+                            } catch (_: kotlinx.coroutines.CancellationException) {
+                                // The staged batch remains available for the green action; red clears it.
+                            } catch (e: Exception) {
+                                Store.discardFreeBatch()
+                                toast("دریافت ناموفق بود: ${e.message ?: "خطای نامشخص"}")
+                            } finally {
+                                running = false
+                                freeJob = null
+                            }
                         }
                     }) { Text(stringResource(R.string.free_start), color = Cyan) }
                 }

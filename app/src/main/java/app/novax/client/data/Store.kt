@@ -27,6 +27,7 @@ object Store {
     val profiles = MutableStateFlow<List<Profile>>(emptyList())
     val subs = MutableStateFlow<List<Subscription>>(emptyList())
     val freeStatus = MutableStateFlow("")
+    val freeFound = MutableStateFlow<List<Pair<Profile, Long>>>(emptyList())
     val expandedSubs = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val selectedId = MutableStateFlow<String?>(null)
     val settings = MutableStateFlow(AppSettings())
@@ -150,31 +151,51 @@ object Store {
             ?: Subscription(UUID.randomUUID().toString(), FreeConfigs.SUB_NAME, FreeConfigs.SUB_URL)
                 .also { subs.value = subs.value + it; saveSubs() }
 
-    suspend fun refreshFree(): Int = withContext(Dispatchers.IO) {
-        val sub = freeSub()
-        profiles.value = profiles.value.filter { it.subId != sub.id }
-        saveProfiles()
-        var added = 0
+    /** Discover into a temporary batch. Nothing is written to the user's server list yet. */
+    suspend fun discoverFree(): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
+        freeFound.value = emptyList()
         try {
             FreeConfigs.fetchAndTest(
                 ctx = appCtx,
                 st = settings.value,
                 onProgress = { freeStatus.value = it },
                 onWorking = { profile, ms ->
-                    val p = profile.copy(subId = sub.id)
-                    if (profiles.value.none { it.link == p.link && it.subId == sub.id }) {
-                        profiles.value = profiles.value + p
-                        pings.update { it + (p.id to ms) }
-                        if (selectedId.value == null) select(p.id)
-                        saveProfiles()
-                        added++
+                    freeFound.update { current ->
+                        if (current.any { it.first.link == profile.link }) current
+                        else current + (profile to ms)
                     }
                 },
             )
         } finally {
             freeStatus.value = ""
         }
-        added
+    }
+
+    /** Commit only healthy configs from the current discovery batch; existing servers are preserved. */
+    fun addFreeBatch(): Int {
+        val sub = freeSub()
+        val fresh = freeFound.value.map { (profile, ms) -> profile.copy(subId = sub.id) to ms }
+            .filter { (candidate, _) ->
+                profiles.value.none { it.link == candidate.link && it.subId == sub.id }
+            }
+        if (fresh.isNotEmpty()) {
+            profiles.value = profiles.value + fresh.map { it.first }
+            pings.update { current -> current + fresh.associate { it.first.id to it.second } }
+            if (selectedId.value == null) select(fresh.first().first.id)
+            saveProfiles()
+        }
+        freeFound.value = emptyList()
+        return fresh.size
+    }
+
+    fun discardFreeBatch() {
+        freeFound.value = emptyList()
+        freeStatus.value = ""
+    }
+
+    suspend fun refreshFree(): Int {
+        discoverFree()
+        return addFreeBatch()
     }
 
     suspend fun refreshSub(sub: Subscription): Int = withContext(Dispatchers.IO) {

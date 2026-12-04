@@ -134,8 +134,19 @@ private fun DesktopUi(initialFile: String?) {
                     onClick = { freeKeepOnCancel = true; freeJob?.cancel() }
                 ) { Text("لغو و افزودن (" + freeStaged.size + ")") }
             }
-            if (freeProgress.isNotBlank()) Text(freeProgress, style = MaterialTheme.typography.bodyMedium)
-            if (freeBusy) Text(freeStaged.size.toString() + " کانفیگ سالم در نوبت فعلی آمادهٔ تصمیم‌گیری است.", style = MaterialTheme.typography.bodySmall)
+            if (freeProgress.isNotBlank() || freeBusy) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text(freeProgress.ifBlank { "در حال آماده‌سازی دریافت…" }, style = MaterialTheme.typography.bodyMedium)
+                        if (freeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("کانفیگ سالم در نوبت فعلی", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Text(freeStaged.size.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (freeBusy) Text("نتایج موقت‌اند؛ دکمهٔ قرمز همهٔ این نوبت را دور می‌ریزد و دکمهٔ سبز فقط موارد سالم فعلی را اضافه می‌کند.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Button(enabled = config != null && !running && !pingBusy, onClick = {
                     val selected = config ?: return@Button

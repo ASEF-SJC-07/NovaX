@@ -5,6 +5,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
@@ -101,10 +103,17 @@ internal object FreeConfigBatch {
         onProgress: suspend (String) -> Unit,
         onHealthy: suspend (String) -> Unit
     ) = withContext(Dispatchers.IO) {
-        onProgress("در حال دریافت فهرست‌ها از \${sources.size} منبع…")
+        val sourceDone = AtomicInteger(0)
+        onProgress("آماده‌سازی دریافت از ${sources.size} منبع…")
         val lists = coroutineScope {
-            sources.map { source ->
-                async { runCatching { parse(download(source)) }.getOrDefault(emptyList()) }
+            sources.mapIndexed { index, source ->
+                async {
+                    val parsed = runCatching { parse(download(source)) }.getOrDefault(emptyList())
+                    coroutineContext.ensureActive()
+                    val done = sourceDone.incrementAndGet()
+                    onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
+                    parsed
+                }
             }.awaitAll()
         }
         val unique = LinkedHashMap<String, Pair<String, Int>>()
@@ -133,7 +142,7 @@ internal object FreeConfigBatch {
                             onHealthy(link)
                         }
                         val done = completed.incrementAndGet()
-                        onProgress("$done از $total بررسی شد • \${healthy.get()} اتصال TCP پاسخ‌گو")
+                        onProgress("$done از $total بررسی شد • ${healthy.get()} اتصال TCP پاسخ‌گو")
                     }
                 }
             }.awaitAll()
