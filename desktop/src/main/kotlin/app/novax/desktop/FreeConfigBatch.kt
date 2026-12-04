@@ -20,6 +20,74 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 
 internal object FreeConfigBatch {
+    val telegramSources = listOf(
+        "v2ray_configs_pool", "VmessProtocol", "mypremium98", "ConfigsHub", "DailyV2RY",
+        "Free_Nettm", "v2rayngvpn", "FreakConfig", "PrivateVPNs", "V2Ray_Alpha", "proxy_mtm", "AzadNet_Config",
+    ).map { "https://t.me/s/$it" }
+    val freeSubs = listOf(
+        "ترکیبی ایران (Telegram Collector)" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
+        "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
+        "ایران • IranianConfigCollectors" to "https://raw.githubusercontent.com/IranianConfigCollectors/ConfigCollectors/main/configs/all.txt",
+        "جهانی • MatinGhanbari" to "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt",
+        "جهانی • barry-far" to "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
+        "تأییدشده • 0xRadikal" to "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs.txt",
+    )
+    private val tgLink = Regex("(?:vless|vmess|trojan|ss)://[^\\s<>\"']+")
+    val listSources: List<String> get() = sources
+
+    /**
+     * Built-in channels + channels from free-sources.json on GitHub (URL embedded by CI in remote.txt)
+     * + channels the user lists one per line in ~/.novax/channels.txt. No app update is needed.
+     */
+    /** free-sources.json from the repo (same file the Android app reads); empty map when offline. */
+    private fun remoteJson(): Map<*, *> = runCatching {
+        val base = javaClass.getResourceAsStream("/remote.txt")?.readBytes()?.toString(Charsets.UTF_8)?.trim().orEmpty()
+        if (!base.startsWith("http")) return@runCatching emptyMap<Any, Any>()
+        val c = java.net.URL(base).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 8_000; c.readTimeout = 10_000
+        org.yaml.snakeyaml.Yaml().load<Any>(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }) as? Map<*, *> ?: emptyMap<Any, Any>()
+    }.getOrDefault(emptyMap<Any, Any>())
+
+    /** Built-in list sources + "sources" from free-sources.json. */
+    fun listSourcesNow(): List<String> =
+        (sources + ((remoteJson()["sources"] as? List<*>).orEmpty().map { it.toString() }.filter { it.startsWith("http") })).distinct()
+
+    /** Built-in subscriptions + "subscriptions" ([{name,url}]) from free-sources.json. */
+    fun subsNow(): List<Pair<String, String>> {
+        val extra = (remoteJson()["subscriptions"] as? List<*>).orEmpty().mapNotNull { o ->
+            val m = o as? Map<*, *> ?: return@mapNotNull null
+            val url = m["url"]?.toString()?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            (m["name"]?.toString() ?: url) to url
+        }
+        return (freeSubs + extra).distinctBy { it.second }
+    }
+
+    /** Default WARP endpoints + "warp_endpoints" from free-sources.json. */
+    fun warpEndpointsNow(): List<String> =
+        (listOf("162.159.192.1:2408", "162.159.195.1:2408", "188.114.97.1:2408", "162.159.192.1:500", "188.114.97.1:4500") +
+            (remoteJson()["warp_endpoints"] as? List<*>).orEmpty().map { it.toString() }).distinct()
+
+    fun telegramNow(): List<String> {
+        val names = mutableListOf<String>()
+        var wantsAll = false
+        runCatching {
+            val base = javaClass.getResourceAsStream("/remote.txt")?.readBytes()?.toString(Charsets.UTF_8)?.trim().orEmpty()
+            if (base.startsWith("http")) {
+                val c = java.net.URL(base.replace("free-sources.json", "telegram-channels.txt")).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8_000; c.readTimeout = 10_000
+                c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }.lineSequence()
+                    .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+                    .forEach { if (it.lowercase().replace(Regex("[\\s_-]+"), "") == "alltest") wantsAll = true else names += it }
+            }
+        }
+        // Empty file (or no network) -> built-in default channels.
+        if (names.isEmpty() || wantsAll) names += telegramSources.map { it.substringAfterLast('/') }
+        runCatching {
+            File(System.getProperty("user.home"), ".novax/channels.txt").takeIf { it.isFile }?.readLines()?.forEach { names += it }
+        }
+        return names.map { it.trim().removePrefix("@").removePrefix("https://t.me/s/").removePrefix("https://t.me/").removePrefix("t.me/").substringBefore('/') }
+            .filter { Regex("[A-Za-z][A-Za-z0-9_]{3,31}").matches(it) }.distinct().map { "https://t.me/s/$it" }
+    }
     private val sources = listOf(
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/base64/mix",
@@ -93,6 +161,10 @@ internal object FreeConfigBatch {
     }
 
     private fun parse(body: String): List<Pair<String, Pair<String, Int>>> {
+        if (body.contains("tgme_widget")) {
+            val plain = body.replace("&amp;", "&").replace("&#33;", "!").replace("&#39;", "'")
+            return tgLink.findAll(plain).map { it.value }.distinct().toList().mapNotNull { l -> endpoint(l)?.let { l to it } }
+        }
         val decoded = decodeSubscription(body)
         val links = decoded.lineSequence().map { it.trim() }
             .filter { it.substringBefore("://").lowercase() in supported && "://" in it }
@@ -102,8 +174,10 @@ internal object FreeConfigBatch {
 
     suspend fun run(
         onProgress: suspend (String) -> Unit,
-        onHealthy: suspend (String) -> Unit
+        onHealthy: suspend (String) -> Unit,
+        from: List<String> = sources,
     ) = withContext(Dispatchers.IO) {
+        val sources = from
         val sourceDone = AtomicInteger(0)
         onProgress("آماده‌سازی دریافت از ${sources.size} منبع…")
         val lists = coroutineScope {

@@ -1,7 +1,16 @@
 package app.novax.client.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,6 +60,26 @@ fun SettingsScreen(onPickApps: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(stringResource(R.string.settings), color = TextHi, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+
+        SectionCard(R.string.sec_appearance, Icons.Rounded.Palette) {
+            Text("رنگ برنامه", color = TextLo, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NOVA_PALETTES.forEachIndexed { i, p ->
+                    val on = st.theme == i
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { upd { it.copy(theme = i) } }) {
+                        Box(
+                            Modifier.size(46.dp).clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(p.primary, p.secondary)))
+                                .border(if (on) 3.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.2f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { if (on) Icon(Icons.Rounded.Check, null, tint = Color.White) }
+                        Spacer(Modifier.height(4.dp))
+                        Text(p.name, color = if (on) TextHi else TextLo, fontSize = 11.sp)
+                    }
+                }
+            }
+            SwitchRow("درخشش پس‌زمینه", "نورهای رنگی پشت صفحه", st.glow) { v -> upd { it.copy(glow = v) } }
+        }
 
         BridgeSection(st, ::upd)
 

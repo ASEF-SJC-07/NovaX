@@ -86,6 +86,26 @@ object FreeConfigs {
         "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt",
     )
 
+    /** Public Telegram channels read through the t.me web preview (no Telegram app or login needed). */
+    val TELEGRAM_CHANNELS = listOf(
+        "v2ray_configs_pool", "VmessProtocol", "mypremium98", "ConfigsHub", "DailyV2RY",
+        "Free_Nettm", "v2rayngvpn", "FreakConfig", "PrivateVPNs", "V2Ray_Alpha",
+        "Outline_Vpn", "iSegaro", "proxy_mtm", "vpn_ioss", "AzadNet_Config",
+    )
+    val TELEGRAM_SOURCES: List<String> get() = TELEGRAM_CHANNELS.map { "https://t.me/s/$it" }
+
+    /** One-tap free subscriptions (added to the Subscriptions section and refreshed like any other). */
+    val FREE_SUBS = listOf(
+        "ترکیبی ایران (Telegram Collector)" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
+        "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
+        "ایران • IranianConfigCollectors" to "https://raw.githubusercontent.com/IranianConfigCollectors/ConfigCollectors/main/configs/all.txt",
+        "VLESS ایران • youfoundamin" to "https://raw.githubusercontent.com/youfoundamin/V2rayCollector/main/vless_iran.txt",
+        "جهانی • MatinGhanbari" to "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt",
+        "جهانی • barry-far" to "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
+        "جهانی • Epodonios" to "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt",
+        "تأییدشده • 0xRadikal" to "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs.txt",
+    )
+
     private val NATIVE_TYPES = setOf("vless", "vmess", "trojan", "ss")
     private const val MAX_BYTES_PER_SOURCE = 8_000_000
     private const val PER_SOURCE = 250
@@ -116,8 +136,15 @@ object FreeConfigs {
         }
     }
 
+    private val LINK_RE = Regex("(?:vless|vmess|trojan|ss)://[^\\s<>\"']+")
+
     private fun parse(body: String): List<Profile> {
         var text = body.trim().removePrefix("\uFEFF")
+        if (text.contains("tgme_widget")) {
+            // Telegram web preview: pull links out of the HTML.
+            val plain = text.replace("&amp;", "&").replace("&#33;", "!").replace("&#39;", "'").replace("&quot;", "\"")
+            return LINK_RE.findAll(plain).mapNotNull { LinkParser.parseLine(it.value) }.toList()
+        }
         if (!text.contains("://")) {
             text = runCatching { String(Base64.decode(text, Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()
                 ?: runCatching { String(Base64.decode(text, Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8) }.getOrNull()
@@ -141,17 +168,18 @@ object FreeConfigs {
         st: AppSettings,
         onProgress: (String) -> Unit,
         onWorking: suspend (Profile, Long) -> Unit = { _, _ -> },
+        sources: List<String> = SOURCES,
     ): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
         val sourceDone = AtomicInteger(0)
-        onProgress("آماده‌سازی دریافت از ${SOURCES.size} منبع…")
+        onProgress("آماده‌سازی دریافت از ${sources.size} منبع…")
         val lists = coroutineScope {
-            SOURCES.mapIndexed { index, url ->
+            sources.mapIndexed { index, url ->
                 async {
                     ensureActive()
                     val parsed = runCatching { parse(runInterruptible { download(url) }) }.getOrDefault(emptyList())
                     ensureActive()
                     val done = sourceDone.incrementAndGet()
-                    onProgress("دریافت منابع: $done از ${SOURCES.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
+                    onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
                     parsed
                 }
             }.awaitAll()

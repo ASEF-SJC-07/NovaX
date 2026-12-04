@@ -5,6 +5,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import org.yaml.snakeyaml.Yaml
@@ -23,6 +33,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+
+private class DesktopPalette(val name: String, val primary: Color, val secondary: Color, val bg: Color, val surface: Color)
+private val PALETTES = listOf(
+    DesktopPalette("نوا", Color(0xFF7C5CFF), Color(0xFF22D3EE), Color(0xFF080B14), Color(0xFF141A2E)),
+    DesktopPalette("اقیانوس", Color(0xFF3B82F6), Color(0xFF14B8A6), Color(0xFF061018), Color(0xFF0E1B26)),
+    DesktopPalette("غروب", Color(0xFFFB923C), Color(0xFFF43F5E), Color(0xFF140A0A), Color(0xFF211214)),
+    DesktopPalette("جنگل", Color(0xFF22C55E), Color(0xFFA3E635), Color(0xFF07110C), Color(0xFF0F1D15)),
+    DesktopPalette("صورتی", Color(0xFFEC4899), Color(0xFFA855F7), Color(0xFF120815), Color(0xFF1D1024)),
+    DesktopPalette("آمولد", Color(0xFF8B5CF6), Color(0xFF06B6D4), Color(0xFF000000), Color(0xFF0B0B0F)),
+)
+private val themeFile get() = File(System.getProperty("user.home"), ".novax/theme.txt")
+private fun loadTheme(): Int = runCatching { themeFile.readText().trim().toInt() }.getOrDefault(0).coerceIn(0, PALETTES.lastIndex)
+private fun saveTheme(i: Int) { runCatching { themeFile.parentFile.mkdirs(); themeFile.writeText(i.toString()) } }
 
 private enum class Engine(val label: String) {
     XRAY("Xray"), CLASH("Mihomo"), SINGBOX("sing-box"),
@@ -65,10 +88,21 @@ private fun DesktopUi(initialFile: String?) {
         if (initialFile != null && !running) File(initialFile).takeIf { it.isFile }?.let { openConfig(it) }
     }
 
-    MaterialTheme {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var themeIdx by remember { mutableStateOf(loadTheme()) }
+    var tab by remember { mutableStateOf(0) }
+    val pal = PALETTES[themeIdx]
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = pal.primary, secondary = pal.secondary, background = pal.bg, surface = pal.surface,
+        surfaceVariant = pal.surface, onSurface = Color(0xFFF1F5FF), onBackground = Color(0xFFF1F5FF),
+    )) {
+      Surface(Modifier.fillMaxSize(), color = pal.bg) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("NovaX", style = MaterialTheme.typography.headlineLarge)
             Text("برنامهٔ دسکتاپ • موتورهای Xray، Mihomo، sing-box و WireGuard")
+            TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+                listOf("اصلی", "رایگان", "تنظیمات").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+            }
+            if (tab == 0) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Engine.values().forEach { e ->
                     FilterChip(engine == e, {
@@ -83,6 +117,15 @@ private fun DesktopUi(initialFile: String?) {
             }) { Text("وارد کردن کانفیگ") }
             Text(config?.absolutePath ?: "فایلی انتخاب نشده است")
 
+            }
+            if (tab == 1) {
+            var warpIdx by remember { mutableStateOf(0) }
+            var warpEndpoints by remember { mutableStateOf(listOf("162.159.192.1:2408")) }
+            var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) { FreeConfigBatch.warpEndpointsNow() to FreeConfigBatch.subsNow() }
+                    .let { (w, s) -> warpEndpoints = w; subsList = s }
+            }
             var freeBusy by remember { mutableStateOf(false) }
             var freeKeepOnCancel by remember { mutableStateOf(false) }
             var freeCanceling by remember { mutableStateOf(false) }
@@ -103,7 +146,8 @@ private fun DesktopUi(initialFile: String?) {
                         try {
                             FreeConfigBatch.run(
                                 onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
-                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } }
+                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
+                                from = withContext(Dispatchers.IO) { FreeConfigBatch.listSourcesNow() },
                             )
                             val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
                             freeProgress = "پایان دریافت؛ " + saved + " کانفیگ جدید به کتابخانه اضافه شد."
@@ -150,6 +194,60 @@ private fun DesktopUi(initialFile: String?) {
                     }
                 }
             }
+
+            Text("روش‌های رایگان دیگر", style = MaterialTheme.typography.titleMedium)
+            Text("کانال تلگرام شخصی: هر کانال را در یک خط در فایل ‎%USERPROFILE%\\.novax\\channels.txt بنویس. لیست عمومی از گیت‌هاب خودکار به‌روز می‌شود.", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !freeBusy, onClick = {
+                    freeStaged.clear(); freeProgress = "آماده‌سازی دریافت از کانال‌های تلگرام…"
+                    freeKeepOnCancel = false; freeCanceling = false; freeBusy = true
+                    freeJob = scope.launch {
+                        try {
+                            FreeConfigBatch.run(
+                                onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
+                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
+                                from = withContext(Dispatchers.IO) { FreeConfigBatch.telegramNow() },
+                            )
+                            val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
+                            freeProgress = "پایان؛ " + saved + " کانفیگ از تلگرام اضافه شد."
+                            status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                            freeStaged.clear()
+                        } catch (c: CancellationException) {
+                            freeStaged.clear(); freeProgress = "لغو شد."
+                        } catch (e: Exception) { freeProgress = "خطا: " + (e.message ?: "نامشخص"); freeStaged.clear() }
+                        finally { freeBusy = false; freeJob = null }
+                    }
+                }) { Text("کانال‌های تلگرام") }
+                var warpBusy by remember { mutableStateOf(false) }
+                Button(enabled = !warpBusy && !running, onClick = {
+                    warpBusy = true; freeProgress = "در حال ساخت اکانت WARP…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching { Warp.generate(warpEndpoints.getOrElse(warpIdx) { warpEndpoints.first() }) } }
+                        r.onSuccess { conf ->
+                            val f = File(System.getProperty("user.home"), ".novax/warp.conf")
+                            f.parentFile.mkdirs(); f.writeText(conf)
+                            openConfig(f); freeProgress = "WARP ساخته شد: " + f.absolutePath + " — به تب اصلی برو و شروع را بزن."
+                        }.onFailure { freeProgress = "ساخت WARP ناموفق: " + (it.message ?: "خطا") }
+                        warpBusy = false
+                    }
+                }) { Text(if (warpBusy) "در حال ساخت…" else "ساخت Cloudflare WARP") }
+            }
+            Text("آی‌پی/پورت WARP (از free-sources.json هم به‌روز می‌شود)", style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                warpEndpoints.forEachIndexed { i, ep -> FilterChip(warpIdx == i, { warpIdx = i }, label = { Text(ep) }) }
+            }
+            Text("اشتراک‌های رایگان آماده (کپی لینک؛ در Mihomo/کلاینت‌های دیگر یا برنامهٔ اندروید استفاده کن)", style = MaterialTheme.typography.bodySmall)
+            subsList.forEach { (name, url) ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(name, Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null)
+                        freeProgress = "لینک «" + name + "» کپی شد."
+                    }) { Text("کپی لینک") }
+                }
+            }
+            }
+            if (tab == 0) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Button(enabled = config != null && !running && !pingBusy, onClick = {
                     val selected = config ?: return@Button
@@ -205,7 +303,22 @@ private fun DesktopUi(initialFile: String?) {
             }
             Text(status)
             Text("برای TUN باید برنامه را با Run as administrator اجرا کنید. در حالت TUN، ورودی tun در نسخهٔ کاری کانفیگ Mihomo یا sing-box فعال می‌شود. WireGuard با Xray اجرا می‌شود و فقط پراکسی محلی HTTP (پورت بالا) و SOCKS (پورت بعدی) می‌سازد.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (tab == 2) {
+                Text("رنگ برنامه", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PALETTES.forEachIndexed { i, p ->
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, modifier = Modifier.clickable { themeIdx = i; saveTheme(i) }) {
+                            Box(Modifier.size(48.dp).clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(p.primary, p.secondary)))
+                                .border(if (themeIdx == i) 3.dp else 1.dp, if (themeIdx == i) Color.White else Color.Gray, CircleShape))
+                            Text(p.name, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
         }
+      }
     }
 }
 

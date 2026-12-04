@@ -81,6 +81,13 @@ android {
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
+        // Remote list of free sources (Telegram channels, subscriptions...). In CI this points to the
+        // repo's own free-sources.json, so editing that file updates every user without a new APK.
+        val remoteRepo = System.getenv("GITHUB_REPOSITORY") ?: ""
+        val remoteUrl = if (remoteRepo.isNotBlank()) "https://raw.githubusercontent.com/$remoteRepo/main/free-sources.json" else ""
+        buildConfigField("String", "REMOTE_SOURCES_URL", "\"$remoteUrl\"")
+        val channelsUrl = if (remoteRepo.isNotBlank()) "https://raw.githubusercontent.com/$remoteRepo/main/telegram-channels.txt" else ""
+        buildConfigField("String", "REMOTE_CHANNELS_URL", "\"$channelsUrl\"")
     }
 
     splits {

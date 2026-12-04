@@ -33,13 +33,14 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     borderBrush: Brush? = null,
     backgroundColor: Color? = null,
+    borderWidth: androidx.compose.ui.unit.Dp = 1.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
     val base = modifier
         .clip(shape)
         .background(backgroundColor ?: Color.White.copy(alpha = 0.06f))
-        .border(1.dp, borderBrush ?: SolidColor(Color.White.copy(alpha = 0.10f)), shape)
+        .border(borderWidth, borderBrush ?: SolidColor(Color.White.copy(alpha = 0.10f)), shape)
     val m = if (onClick != null) base.clickable(onClick = onClick) else base
     Column(m.padding(16.dp), content = content)
 }
@@ -157,6 +158,7 @@ fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     val items = listOf(
         Icons.Rounded.Home to R.string.nav_home,
         Icons.Rounded.Dns to R.string.nav_servers,
+        Icons.Rounded.CardGiftcard to R.string.nav_free,
         Icons.Rounded.Settings to R.string.nav_settings,
     )
     val shape = RoundedCornerShape(28.dp)

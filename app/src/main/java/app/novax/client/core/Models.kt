@@ -66,6 +66,8 @@ data class AppSettings(
     val domesticDns: String = "178.22.122.100",
     val directDomains: String = "",
     val blockDomains: String = "",
+    val theme: Int = 0,
+    val glow: Boolean = true,
 )
 
 fun splitList(s: String): List<String> =
