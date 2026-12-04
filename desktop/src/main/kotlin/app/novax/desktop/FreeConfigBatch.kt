@@ -62,7 +62,8 @@ internal object FreeConfigBatch {
             .getOrDefault(value)
     }
 
-    private fun endpoint(link: String): Pair<String, Int>? = runCatching {
+    private fun endpoint(link: String): Pair<String, Int>? {
+        return runCatching {
         val scheme = link.substringBefore("://").lowercase()
         if (scheme !in supported) return null
         if (scheme == "vmess") {
@@ -85,7 +86,8 @@ internal object FreeConfigBatch {
             port = hostPort.substringAfterLast(':', "").toIntOrNull() ?: -1
         }
         if (host.isNullOrBlank() || port !in 1..65535) null else host to port
-    }.getOrNull()
+        }.getOrNull()
+    }
 
     private fun parse(body: String): List<Pair<String, Pair<String, Int>>> {
         val decoded = decodeSubscription(body)
