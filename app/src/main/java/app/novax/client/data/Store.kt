@@ -26,7 +26,7 @@ object Store {
 
     val profiles = MutableStateFlow<List<Profile>>(emptyList())
     val subs = MutableStateFlow<List<Subscription>>(emptyList())
-    /** Live progress text of the free-configs run (testing 120 / 480 ...). */
+    /** Live progress text of the free-configs run. */
     val freeStatus = MutableStateFlow("")
     val expandedSubs = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val selectedId = MutableStateFlow<String?>(null)
@@ -35,12 +35,11 @@ object Store {
     val pingQuality = MutableStateFlow<Map<String, PingQuality>>(emptyMap())
 
     val vpn = MutableStateFlow<VpnState>(VpnState.Disconnected)
-    val speed = MutableStateFlow(0L to 0L)       // up, down  (bytes/s)
+    val speed = MutableStateFlow(0L to 0L)
     val connectedSince = MutableStateFlow(0L)
-    val total = MutableStateFlow(0L to 0L)       // up, down  (bytes since connect)
-    val outboundTraffic = MutableStateFlow<Map<String, Pair<Long, Long>>>(emptyMap()) // cumulative Xray bytes by outbound tag
+    val total = MutableStateFlow(0L to 0L)
+    val outboundTraffic = MutableStateFlow<Map<String, Pair<Long, Long>>>(emptyMap())
 
-    /** Lower is better; untested after tested, failed last. */
     private fun pingKey(ms: Long?): Long = when { ms == null -> Long.MAX_VALUE - 1; ms < 0 -> Long.MAX_VALUE; else -> ms }
 
     fun sortedProfiles(list: List<Profile>, p: Map<String, Long>, byPing: Boolean): List<Profile> =
@@ -90,11 +89,6 @@ object Store {
         settings.value = loadSettings()
     }
 
-    /**
-     * One-time settings migration: keep the Fragment TLS control available,
-     * but start it disabled for existing installations as well as fresh ones.
-     * Other saved settings are preserved.
-     */
     private fun migrateFragmentDefault() {
         val migrationKey = "migration_fragment_default_off_v1"
         if (sp.getBoolean(migrationKey, false)) return
@@ -111,16 +105,12 @@ object Store {
             .apply()
     }
 
-    // ---------- selection ----------
     fun selectedProfile(): Profile? =
         profiles.value.firstOrNull { it.id == selectedId.value } ?: profiles.value.firstOrNull()
 
     fun select(id: String) { selectedId.value = id; sp.edit().putString("selected", id).apply() }
 
-    // ---------- profiles ----------
     fun addProfiles(list: List<Profile>): Int {
-        // Keep the same node independently when it belongs to a different source.
-        // Manual imports (subId=null) live in the single local "Config" group.
         val fresh = list.filter { candidate ->
             profiles.value.none { it.link == candidate.link && it.subId == candidate.subId }
         }
@@ -142,7 +132,6 @@ object Store {
         saveProfiles()
     }
 
-    // ---------- subscriptions ----------
     fun addSub(name: String, url: String): Subscription {
         val u = url.trim()
         val s = Subscription(UUID.randomUUID().toString(), name.ifBlank { runCatching { URL(u).host }.getOrDefault(u) }, u)
@@ -165,29 +154,42 @@ object Store {
         saveSubs(); saveProfiles()
     }
 
-    /** The built-in free configs group, created on first use. */
     private fun freeSub(): Subscription =
         subs.value.firstOrNull { it.url == FreeConfigs.SUB_URL }
             ?: Subscription(UUID.randomUUID().toString(), FreeConfigs.SUB_NAME, FreeConfigs.SUB_URL)
                 .also { subs.value = subs.value + it; saveSubs() }
 
-    /** Fetches free configs from several public lists, tests them and replaces the group's contents. */
+    /**
+     * Fetches free configs, tests them once each, and adds working ones as soon as they pass.
+     * Cancel the calling coroutine to stop mid-run; anything already found stays in the group.
+     */
     suspend fun refreshFree(): Int = withContext(Dispatchers.IO) {
         val sub = freeSub()
-        val results = try {
-            FreeConfigs.fetchAndTest(appCtx, settings.value) { freeStatus.value = it }
+        // Clear previous free group so the live count starts from zero this run.
+        profiles.value = profiles.value.filter { it.subId != sub.id }
+        saveProfiles()
+
+        var added = 0
+        try {
+            FreeConfigs.fetchAndTest(
+                ctx = appCtx,
+                st = settings.value,
+                onProgress = { freeStatus.value = it },
+                onWorking = { profile, ms ->
+                    val p = profile.copy(subId = sub.id)
+                    if (profiles.value.none { it.link == p.link && it.subId == sub.id }) {
+                        profiles.value = profiles.value + p
+                        pings.update { it + (p.id to ms) }
+                        if (selectedId.value == null) select(p.id)
+                        saveProfiles()
+                        added++
+                    }
+                },
+            )
         } finally {
             freeStatus.value = ""
         }
-        if (results.isEmpty()) return@withContext 0
-        val parsed = results.map { it.first.copy(subId = sub.id) to it.second }
-        val oldLink = selectedProfile()?.link
-        profiles.value = profiles.value.filter { it.subId != sub.id } + parsed.map { it.first }
-        pings.update { it + parsed.associate { (p, ms) -> p.id to ms } }
-        val keep = profiles.value.firstOrNull { it.link == oldLink } ?: profiles.value.firstOrNull()
-        selectedId.value = keep?.id
-        saveProfiles()
-        parsed.size
+        added
     }
 
     suspend fun refreshSub(sub: Subscription): Int = withContext(Dispatchers.IO) {
@@ -210,11 +212,6 @@ object Store {
         return c.inputStream.bufferedReader().use { it.readText() }
     }
 
-    // ---------- latency ----------
-    /**
-     * One latency probe per server. A single result is shown immediately;
-     * jitter is unavailable from one sample, so it is intentionally not estimated.
-     */
     suspend fun pingAll() = coroutineScope {
         pings.value = emptyMap()
         pingQuality.value = emptyMap()
@@ -222,7 +219,6 @@ object Store {
         val coreReal = runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
         val real = st.realPing && coreReal
         val sem = Semaphore(if (real) 6 else 12)
-        // Mihomo / sing-box probes each start a short-lived process, so only a few run at once.
         val externalSem = Semaphore(3)
         val pingUrl = st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" }
         val clean = st.cleanIp.trim()
@@ -230,10 +226,8 @@ object Store {
         profiles.value.map { p ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    // WireGuard is UDP: without the core's real-delay test there is nothing to measure.
                     if (p.type == "wireguard" && !coreReal) return@withPermit
                     val latency = when {
-                        // Whole Mihomo / sing-box profiles: measured through a short-lived process.
                         p.type == "clash" -> externalSem.withPermit { MihomoBridge.probe(appCtx, p.link, dir, pingUrl) }
                         p.type == "singbox" -> externalSem.withPermit { SingBoxBridge.probe(appCtx, p.link, pingUrl) }
                         real || p.type == "wireguard" -> runCatching {
@@ -267,7 +261,6 @@ object Store {
         } catch (e: Exception) { -1 }
     }
 
-    // ---------- settings ----------
     fun updateSettings(f: (AppSettings) -> AppSettings) {
         settings.value = f(settings.value)
         sp.edit().putString("settings", settings.value.toJson().toString()).apply()
@@ -279,7 +272,6 @@ object Store {
         sp.edit().putString("settings", settings.value.toJson().toString()).apply()
     }
 
-    // ---------- persistence ----------
     private fun saveProfiles() {
         val a = JSONArray()
         profiles.value.forEach {
