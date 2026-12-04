@@ -368,7 +368,7 @@ fun ServersScreen() {
                                 freeDialog = false
                                 toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
                             }
-                        }) { TextButton(onClick = {}, enabled = false) { Text("لغو و افزودن (${found.size})", color = Mint) } }
+                        }) { Text("لغو و افزودن (${found.size})", color = Mint) }
                     }
                 } else {
                     TextButton(onClick = {
