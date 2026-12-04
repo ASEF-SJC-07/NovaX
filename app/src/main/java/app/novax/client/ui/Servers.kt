@@ -35,6 +35,7 @@ import app.novax.client.core.Profile
 import app.novax.client.data.Store
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class PortraitCaptureActivity : com.journeyapps.barcodescanner.CaptureActivity()
@@ -58,6 +59,8 @@ fun ServersScreen() {
     var testing by remember { mutableStateOf(false) }
     var busySub by remember { mutableStateOf<String?>(null) }
     var busyAll by remember { mutableStateOf(false) }
+    var busyPingSub by remember { mutableStateOf<String?>(null) }
+    var busyPingOne by remember { mutableStateOf<String?>(null) }
     var configExpanded by remember { mutableStateOf(true) }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
@@ -72,6 +75,24 @@ fun ServersScreen() {
                 toast(if (n > 0) ctx.getString(R.string.updated_n, n) else ctx.getString(R.string.nothing_imported))
             } catch (e: Exception) { toast(ctx.getString(R.string.update_failed)) }
             busySub = null
+        }
+    }
+
+    fun pingSub(subId: String) {
+        if (busyPingSub != null || testing) return
+        scope.launch {
+            busyPingSub = subId
+            try { Store.pingSub(subId) } catch (_: Exception) { }
+            busyPingSub = null
+        }
+    }
+
+    fun pingOne(profileId: String) {
+        if (busyPingOne == profileId) return
+        scope.launch {
+            busyPingOne = profileId
+            try { Store.pingOne(profileId) } catch (_: Exception) { }
+            busyPingOne = null
         }
     }
 
@@ -213,15 +234,44 @@ fun ServersScreen() {
                         Spacer(Modifier.width(8.dp))
                         Text(sub.name, color = TextHi, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${shown.count { it.subId == sub.id }}", color = TextLo, fontSize = 11.sp)
+                        if (busyPingSub == sub.id) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
+                        else IconButton(onClick = { pingSub(sub.id) }, modifier = Modifier.size(36.dp), enabled = busyPingSub == null && !testing) {
+                            Icon(Icons.Rounded.Speed, stringResource(R.string.test_all), tint = Cyan)
+                        }
                         if (busySub == sub.id) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
-                        else IconButton(onClick = { refresh(sub) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Refresh, stringResource(R.string.update_subscription), tint = Cyan) }
-                        IconButton(onClick = { Store.deleteSub(sub.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, stringResource(R.string.delete), tint = Rose) }
+                        else IconButton(onClick = { refresh(sub) }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Refresh, stringResource(R.string.update_subscription), tint = Cyan)
+                        }
+                        var subMenu by remember(sub.id) { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { subMenu = true }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Rounded.MoreVert, null, tint = TextLo)
+                            }
+                            DropdownMenu(expanded = subMenu, onDismissRequest = { subMenu = false }) {
+                                if (sub.url != "novax://free") {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.copy_sub_link)) },
+                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                                        onClick = {
+                                            subMenu = false
+                                            clipboard.setText(AnnotatedString(sub.url))
+                                            toast(ctx.getString(R.string.copied))
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.delete), color = Rose) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Rose) },
+                                    onClick = { subMenu = false; Store.deleteSub(sub.id) },
+                                )
+                            }
+                        }
                     }
                     if (expanded) {
                         val subProfiles = shown.filter { it.subId == sub.id }
                         if (subProfiles.isEmpty()) Text(stringResource(R.string.no_subscription_nodes), color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
                         else subProfiles.forEach { p ->
-                            ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link)
+                            ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link, busyPing = busyPingOne == p.id, onPing = { pingOne(p.id) })
                         }
                     }
                 }
@@ -241,7 +291,7 @@ fun ServersScreen() {
                         Text("${localProfiles.size}", color = TextLo, fontSize = 11.sp)
                     }
                     if (configExpanded) localProfiles.forEach { p ->
-                        ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link)
+                        ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link, busyPing = busyPingOne == p.id, onPing = { pingOne(p.id) })
                     }
                 }
             }
@@ -264,8 +314,15 @@ fun ServersScreen() {
     if (freeDialog) {
         val status by Store.freeStatus.collectAsStateWithLifecycle()
         var running by remember { mutableStateOf(false) }
+        var freeJob by remember { mutableStateOf<Job?>(null) }
         AlertDialog(
-            onDismissRequest = { if (!running) freeDialog = false },
+            onDismissRequest = {
+                if (running) {
+                    freeJob?.cancel()
+                    running = false
+                    freeJob = null
+                } else freeDialog = false
+            },
             containerColor = Color(0xFF141A2E),
             title = { Text(stringResource(R.string.free_configs), color = TextHi) },
             text = {
@@ -280,18 +337,29 @@ fun ServersScreen() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = !running, onClick = {
-                    running = true
-                    scope.launch {
-                        val n = try { Store.refreshFree() } catch (_: Exception) { 0 }
+                if (running) {
+                    TextButton(onClick = {
+                        freeJob?.cancel()
                         running = false
-                        freeDialog = false
-                        toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
-                    }
-                }) { Text(stringResource(R.string.free_start), color = Cyan) }
+                        freeJob = null
+                    }) { Text(stringResource(R.string.cancel), color = Rose) }
+                } else {
+                    TextButton(onClick = {
+                        running = true
+                        freeJob = scope.launch {
+                            val n = try { Store.refreshFree() } catch (_: Exception) { 0 }
+                            running = false
+                            freeJob = null
+                            freeDialog = false
+                            toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
+                        }
+                    }) { Text(stringResource(R.string.free_start), color = Cyan) }
+                }
             },
             dismissButton = {
-                TextButton(enabled = !running, onClick = { freeDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) }
+                if (!running) {
+                    TextButton(onClick = { freeDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) }
+                }
             },
         )
     }
@@ -336,11 +404,8 @@ fun ServersScreen() {
                         appendLine("AllowedIPs = 0.0.0.0/0, ::/0")
                     }
                     val parsed = LinkParser.parseAny(conf)
-                        .filter { it.type == "wireguard" }
-                        .map { if (name.isNotBlank()) it.copy(name = name.trim()) else it }
-                    val n = Store.addProfiles(parsed)
-                    toastImport(n)
-                    if (n > 0) wgDialog = false
+                    toastImport(Store.addProfiles(parsed))
+                    wgDialog = false
                 }) { Text(stringResource(R.string.save), color = Cyan) }
             },
             dismissButton = { TextButton(onClick = { wgDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) } },
@@ -362,8 +427,11 @@ fun ServersScreen() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (url.isNotBlank()) refresh(Store.addSub(name, url))
-                    subDialog = false
+                    if (url.isNotBlank()) {
+                        val s = Store.addSub(name, url)
+                        refresh(s)
+                        subDialog = false
+                    }
                 }) { Text(stringResource(R.string.save), color = Cyan) }
             },
             dismissButton = { TextButton(onClick = { subDialog = false }) { Text(stringResource(R.string.cancel), color = TextLo) } },
@@ -372,14 +440,14 @@ fun ServersScreen() {
 }
 
 @Composable
-private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Boolean) {
+private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Boolean, busyPing: Boolean = false, onPing: () -> Unit = {}) {
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     GlassCard(
         Modifier.fillMaxWidth(),
         onClick = { Store.select(p.id) },
-        borderBrush = if (selected) Accent else null,
+        borderBrush = if (selected) null else null,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -391,6 +459,10 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(profileSubtitle(p), color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (isBridge) Text(stringResource(R.string.bridge_badge), color = Mint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (busyPing) CircularProgressIndicator(Modifier.size(18.dp), color = Cyan, strokeWidth = 2.dp)
+            else IconButton(onClick = onPing, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.Speed, stringResource(R.string.test_all), tint = Cyan, modifier = Modifier.size(18.dp))
             }
             PingChip(ping)
             Box {

@@ -30,6 +30,7 @@
     <string name="save">Save</string>
     <string name="delete">Delete</string>
     <string name="copy_link">Copy link</string>
+    <string name="copy_sub_link">Copy subscription link</string>
     <string name="settings">Settings</string>
     <string name="sec_cf">Connection compatibility</string>
     <string name="fragment">TLS fragment</string>
@@ -66,7 +67,7 @@
     <string name="clipboard_empty">Clipboard is empty</string>
     <string name="notif_disconnect">Disconnect</string>
     <string name="vpn_denied">VPN permission denied</string>
-    <string name="ping_note">Latency = real delay (or TCP if unavailable)</string>
+    <string name="ping_note">Latency = real delay through the core (fast parallel test)</string>
     <string name="disconnecting">Disconnecting…</string>
     <string name="total_since_connect">Total this session: %1$s</string>
     <string name="bridge_active">Bridge mode is on</string>
@@ -149,9 +150,9 @@
     <string name="wg_address">Interface address</string>
     <string name="wg_public_key">Peer public key</string>
     <string name="wg_psk">Preshared key (optional)</string>
-    <string name="free_configs">Free configs (new)</string>
-    <string name="free_intro">Collects public free configs from several community lists, tests them and adds the fastest working ones to a Free configs group. It can take a minute or two.</string>
-    <string name="free_warning">Free servers are run by strangers. They can see or alter traffic that is not encrypted end to end, so avoid logging in to important accounts or banking while using them.</string>
+    <string name="free_configs">Free configs</string>
+    <string name="free_intro">Collects free configs from many public lists and Telegram collectors (Iran-focused and global), tests each config once, and adds working ones as they are found. Cancel anytime; already found configs stay. No hard maximum.</string>
+    <string name="free_warning">NovaX does not verify or endorse these free configs.</string>
     <string name="free_start">Find and test</string>
     <string name="free_fetching">Fetching from %1$d sources...</string>
     <string name="free_testing">Tested %1$d / %2$d · %3$d working</string>
