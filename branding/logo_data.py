@@ -1,3 +1,2 @@
-# Placeholder — replace with real logo pipeline later.
-# generate_icons.py falls back to adaptive XML if B64 is empty.
+# Optional embedded logo (base64). Empty => generate_icons draws brand fallback.
 B64 = ""
