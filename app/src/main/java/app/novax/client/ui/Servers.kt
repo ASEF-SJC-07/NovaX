@@ -1,5 +1,8 @@
 package app.novax.client.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,10 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,11 +42,17 @@ import kotlinx.coroutines.launch
 
 class PortraitCaptureActivity : com.journeyapps.barcodescanner.CaptureActivity()
 
+
+private fun copyToClipboard(ctx: Context, text: String) {
+    val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("NovaX", text))
+    Toast.makeText(ctx, ctx.getString(R.string.copied), Toast.LENGTH_SHORT).show()
+}
+
 @Composable
 fun ServersScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     val profiles by Store.profiles.collectAsStateWithLifecycle()
     val subs by Store.subs.collectAsStateWithLifecycle()
     val expandedSubs by Store.expandedSubs.collectAsStateWithLifecycle()
@@ -116,7 +123,7 @@ fun ServersScreen() {
     }
 
     fun paste() {
-        val text = clipboard.getText()?.text
+        val text = (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
         if (text.isNullOrBlank()) { toast(ctx.getString(R.string.clipboard_empty)); return }
         val t = text.trim()
         if (t.startsWith("http", true) && !t.contains('\n') && !t.contains(' ')) {
@@ -212,7 +219,7 @@ fun ServersScreen() {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.export_all)) },
                         leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
-                        onClick = { menu = false; clipboard.setText(AnnotatedString(Store.exportAll())); toast(ctx.getString(R.string.copied)) })
+                        onClick = { menu = false; copyToClipboard(ctx, Store.exportAll()) })
                 }
             }
         }
@@ -255,8 +262,7 @@ fun ServersScreen() {
                                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                                         onClick = {
                                             subMenu = false
-                                            clipboard.setText(AnnotatedString(sub.url))
-                                            toast(ctx.getString(R.string.copied))
+                                            copyToClipboard(ctx, sub.url)
                                         },
                                     )
                                 }
@@ -477,13 +483,14 @@ fun ServersScreen() {
 
 @Composable
 private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Boolean, busyPing: Boolean = false, onPing: () -> Unit = {}) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     GlassCard(
         Modifier.fillMaxWidth(),
         onClick = { Store.select(p.id) },
-        borderBrush = if (selected) null else null,
+        backgroundColor = if (selected) Color(0xFF174D2A) else null,
+        borderBrush = if (selected) androidx.compose.ui.graphics.SolidColor(Color(0xFF4CAF50)) else null,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -507,7 +514,7 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.copy_link)) },
                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                        onClick = { menu = false; clipboard.setText(AnnotatedString(p.link)) })
+                        onClick = { menu = false; copyToClipboard(ctx = context, text = p.link) })
                     DropdownMenuItem(
                         text = { Text(stringResource(if (isBridge) R.string.unset_bridge else R.string.set_bridge)) },
                         leadingIcon = { Icon(Icons.Rounded.Hub, null) },
