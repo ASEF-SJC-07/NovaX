@@ -36,6 +36,7 @@ import app.novax.client.data.Store
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 
 class PortraitCaptureActivity : com.journeyapps.barcodescanner.CaptureActivity()
@@ -347,21 +348,27 @@ fun ServersScreen() {
                 if (running) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = {
-                            freeJob?.cancel()
-                            Store.discardFreeBatch()
-                            running = false
-                            freeJob = null
-                            freeDialog = false
-                            toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
+                            val current = freeJob
+                            scope.launch {
+                                current?.cancelAndJoin()
+                                Store.discardFreeBatch()
+                                running = false
+                                freeJob = null
+                                freeDialog = false
+                                toast("این نوبت لغو شد؛ هیچ کانفیگی اضافه نشد.")
+                            }
                         }) { Text("لغو و حذف این نوبت", color = Rose) }
                         TextButton(onClick = {
-                            freeJob?.cancel()
-                            val n = Store.addFreeBatch()
-                            running = false
-                            freeJob = null
-                            freeDialog = false
-                            toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
-                        }) { Text("لغو و افزودن (${found.size})", color = Mint) }
+                            val current = freeJob
+                            scope.launch {
+                                current?.cancelAndJoin()
+                                val n = Store.addFreeBatch()
+                                running = false
+                                freeJob = null
+                                freeDialog = false
+                                toast(if (n > 0) ctx.getString(R.string.free_added_n, n) else ctx.getString(R.string.free_none))
+                            }
+                        }) { TextButton(onClick = {}, enabled = false) { Text("لغو و افزودن (${found.size})", color = Mint) } }
                     }
                 } else {
                     TextButton(onClick = {
