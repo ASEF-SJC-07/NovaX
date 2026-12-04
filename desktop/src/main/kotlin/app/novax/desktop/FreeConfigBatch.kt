@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
@@ -108,7 +109,7 @@ internal object FreeConfigBatch {
         val lists = coroutineScope {
             sources.mapIndexed { index, source ->
                 async {
-                    val parsed = runCatching { parse(download(source)) }.getOrDefault(emptyList())
+                    val parsed = runCatching { parse(runInterruptible { download(source) }) }.getOrDefault(emptyList())
                     coroutineContext.ensureActive()
                     val done = sourceDone.incrementAndGet()
                     onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
@@ -134,9 +135,12 @@ internal object FreeConfigBatch {
                     semaphore.withPermit {
                         val started = System.nanoTime()
                         val latency = runCatching {
-                            Socket().use { it.connect(InetSocketAddress(endpoint.first, endpoint.second), TIMEOUT_MS) }
-                            (System.nanoTime() - started) / 1_000_000
+                            runInterruptible {
+                                Socket().use { it.connect(InetSocketAddress(endpoint.first, endpoint.second), TIMEOUT_MS) }
+                                (System.nanoTime() - started) / 1_000_000
+                            }
                         }.getOrDefault(-1L)
+                        coroutineContext.ensureActive()
                         if (latency in 1..TIMEOUT_MS.toLong()) {
                             healthy.incrementAndGet()
                             onHealthy(link)
