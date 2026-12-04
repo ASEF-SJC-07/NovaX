@@ -148,6 +148,7 @@ object FreeConfigs {
                 async {
                     ensureActive()
                     val parsed = runCatching { parse(download(url)) }.getOrDefault(emptyList())
+                    ensureActive()
                     val done = sourceDone.incrementAndGet()
                     onProgress("دریافت منابع: $done از ${SOURCES.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
                     parsed
