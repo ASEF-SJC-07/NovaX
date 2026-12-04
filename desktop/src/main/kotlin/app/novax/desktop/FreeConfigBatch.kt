@@ -5,6 +5,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
@@ -107,6 +109,7 @@ internal object FreeConfigBatch {
             sources.mapIndexed { index, source ->
                 async {
                     val parsed = runCatching { parse(download(source)) }.getOrDefault(emptyList())
+                    coroutineContext.ensureActive()
                     val done = sourceDone.incrementAndGet()
                     onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
                     parsed
