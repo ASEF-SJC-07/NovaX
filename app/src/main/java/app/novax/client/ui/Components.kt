@@ -32,12 +32,13 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     borderBrush: Brush? = null,
+    backgroundColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
     val base = modifier
         .clip(shape)
-        .background(Color.White.copy(alpha = 0.06f))
+        .background(backgroundColor ?: Color.White.copy(alpha = 0.06f))
         .border(1.dp, borderBrush ?: SolidColor(Color.White.copy(alpha = 0.10f)), shape)
     val m = if (onClick != null) base.clickable(onClick = onClick) else base
     Column(m.padding(16.dp), content = content)
