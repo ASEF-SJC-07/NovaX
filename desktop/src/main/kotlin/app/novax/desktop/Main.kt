@@ -1150,7 +1150,7 @@ private object DesktopSubscriptionStore {
         fun query(raw: String) { raw.split('&').filter { it.isNotBlank() }.forEach { q[it.substringBefore('=')] = decode(it.substringAfter('=', "")) } }
         var host = ""; var port = 443; var name = ""
         var user = ""; var password = ""; var method = "aes-128-gcm"
-        var network = "tcp"; var security = "none"; var sni = ""; var wsHost = ""; var path = ""; var service = ""; var flow = ""; var fp = "chrome"; var pbk = ""; var sid = ""
+        var network = "tcp"; var security = "none"; var sni = ""; var wsHost = ""; var path = ""; var service = ""; var flow = ""; var fp = "chrome"; var pbk = ""; var sid = ""; var spx = ""; var alpn = ""; var mode = ""; var allowInsecure = false
         if (scheme == "vmess") {
             val decoded = String(Base64.getMimeDecoder().decode(link.substringAfter("://").substringBefore('#').filterNot(Char::isWhitespace)), Charsets.UTF_8)
             val m = org.yaml.snakeyaml.Yaml().load<Any>(decoded) as Map<*, *>
@@ -1160,6 +1160,8 @@ private object DesktopSubscriptionStore {
             security = if (m["tls"]?.toString() == "tls") "tls" else "none"
             sni = m["sni"]?.toString().orEmpty(); wsHost = m["host"]?.toString().orEmpty(); path = m["path"]?.toString().orEmpty()
             method = m["scy"]?.toString()?.ifBlank { "auto" } ?: "auto"
+            alpn = m["alpn"]?.toString().orEmpty()
+            allowInsecure = m["allowInsecure"]?.toString() in listOf("1", "true")
         } else if (scheme == "ss") {
             val body = link.substringAfter("://").substringBefore('#').substringBefore('?')
             val auth = body.substringBeforeLast('@', "")
@@ -1185,22 +1187,28 @@ private object DesktopSubscriptionStore {
             network = q["type"] ?: "tcp"; security = q["security"] ?: if (scheme == "trojan") "tls" else "none"
             sni = q["sni"] ?: q["peer"].orEmpty(); wsHost = q["host"].orEmpty(); path = q["path"].orEmpty()
             service = q["serviceName"].orEmpty(); flow = q["flow"].orEmpty(); fp = q["fp"] ?: "chrome"
-            pbk = q["pbk"].orEmpty(); sid = q["sid"].orEmpty()
+            pbk = q["pbk"].orEmpty(); sid = q["sid"].orEmpty(); spx = q["spx"].orEmpty()
+            alpn = q["alpn"].orEmpty(); mode = q["mode"].orEmpty()
+            allowInsecure = q["allowInsecure"] in listOf("1", "true") || q["insecure"] in listOf("1", "true") || q["skip-cert-verify"] == "true"
             password = user
         }
         require(host.isNotBlank() && port in 1..65535)
         val stream = linkedMapOf<String, Any>("network" to network, "security" to security)
         if (security == "tls") stream["tlsSettings"] = linkedMapOf<String, Any>(
-            "serverName" to sni.ifBlank { host }, "allowInsecure" to false, "fingerprint" to fp,
+            "serverName" to sni.ifBlank { host }, "allowInsecure" to allowInsecure, "fingerprint" to fp,
         )
         if (security == "reality") stream["realitySettings"] = linkedMapOf<String, Any>(
-            "serverName" to sni.ifBlank { host }, "fingerprint" to fp, "publicKey" to pbk, "shortId" to sid,
+            "serverName" to sni.ifBlank { host }, "fingerprint" to fp, "publicKey" to pbk, "shortId" to sid, "spiderX" to spx,
         )
+        if (security == "tls" && alpn.isNotBlank()) {
+            @Suppress("UNCHECKED_CAST")
+            (stream["tlsSettings"] as? MutableMap<String, Any>)?.set("alpn", alpn.split(',').map(String::trim))
+        }
         if (network == "ws") stream["wsSettings"] = linkedMapOf<String, Any>(
             "path" to path, "headers" to if (wsHost.isBlank()) emptyMap<String, String>() else mapOf("Host" to wsHost),
         )
         if (network == "grpc") stream["grpcSettings"] = linkedMapOf<String, Any>("serviceName" to service.ifBlank { path })
-        if (network == "xhttp") stream["xhttpSettings"] = linkedMapOf<String, Any>("path" to path, "host" to wsHost)
+        if (network == "xhttp") stream["xhttpSettings"] = linkedMapOf<String, Any>("path" to path, "host" to wsHost, "mode" to mode.ifBlank { "auto" })
         val outbound: Map<String, Any> = when (scheme) {
             "vless" -> linkedMapOf(
                 "tag" to "proxy", "protocol" to "vless",
