@@ -181,7 +181,7 @@ object Store {
             FreeConfigs.fetchAndTest(
                 ctx = appCtx,
                 st = settings.value,
-                sources = sources.ifEmpty { RemoteSources.listSources(appCtx) + RemoteSources.telegramUrls(appCtx) },
+                sources = sources.ifEmpty { RemoteSources.listSources(appCtx) },
                 onProgress = { freeStatus.value = it },
                 onWorking = { profile, ms ->
                     freeFound.update { current ->
@@ -273,11 +273,20 @@ object Store {
     suspend fun refreshSub(sub: Subscription): Int = withContext(Dispatchers.IO) {
         if (sub.url == FreeConfigs.SUB_URL) return@withContext refreshFree()
         val body = fetch(sub.url)
-        val parsed = LinkParser.parseAny(body).map { it.copy(subId = sub.id) }
-        if (parsed.isEmpty()) return@withContext 0
-        val oldLink = selectedProfile()?.link
-        profiles.value = profiles.value.filter { it.subId != sub.id } + parsed
-        val keep = profiles.value.firstOrNull { it.link == oldLink } ?: profiles.value.firstOrNull()
+        val parsedRaw = LinkParser.parseAny(body).distinctBy { it.link }
+        if (parsedRaw.isEmpty()) return@withContext 0
+
+        // Reuse IDs for unchanged links and keep the selected server stable across refreshes.
+        val previous = profiles.value.filter { it.subId == sub.id }.associateBy { it.link }
+        val parsed = parsedRaw.map { fresh ->
+            (previous[fresh.link]?.let { fresh.copy(id = it.id) } ?: fresh).copy(subId = sub.id)
+        }
+        val oldSelected = selectedProfile()
+        val merged = profiles.value.filterNot { it.subId == sub.id } + parsed
+        profiles.value = merged
+        val keep = oldSelected?.let { selected -> merged.firstOrNull { it.link == selected.link } }
+            ?: merged.firstOrNull { it.id == selectedId.value }
+            ?: merged.firstOrNull()
         selectedId.value = keep?.id
         saveProfiles()
         parsed.size
