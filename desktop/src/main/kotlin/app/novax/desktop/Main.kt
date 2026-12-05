@@ -1077,7 +1077,7 @@ private object DesktopSubscriptionStore {
     }
 
     private fun parseNodes(body: String): List<DesktopNode> {
-        val links = Regex("(?i)(?:vless|vmess|trojan|ss)://[^\\s<>\\\"']+").findAll(body)
+        val links = Regex("(?i)(?:vless|vmess|trojan|ss|hysteria2|hy2|tuic)://[^\\s<>\\\"']+").findAll(body)
             .map { it.value.trim().trimEnd(',', ';') }.distinct().toList()
         if (links.isNotEmpty()) return links.mapNotNull { parseShare(it) }
         val ext = when {
@@ -1100,7 +1100,15 @@ private object DesktopSubscriptionStore {
         var host = ""
         var port = 443
         var name = ""
+        var kind = "share"
         when (scheme) {
+            "hysteria2", "hy2", "tuic" -> {
+                val u = java.net.URI(link.substringBefore('#'))
+                host = u.host.orEmpty()
+                port = if (u.port > 0) u.port else 443
+                name = link.substringAfter('#', "").let { java.net.URLDecoder.decode(it, "UTF-8") }
+                kind = "singbox-share"
+            }
             "vmess" -> {
                 val raw = link.substringAfter("://").substringBefore('#')
                 val decoded = String(Base64.getMimeDecoder().decode(raw.filterNot(Char::isWhitespace)), Charsets.UTF_8)
@@ -1131,7 +1139,7 @@ private object DesktopSubscriptionStore {
             }
         }
         require(host.isNotBlank() && port in 1..65535)
-        DesktopNode(java.util.UUID.randomUUID().toString(), name.ifBlank { "$host:$port" }, link, "share", host, port)
+        DesktopNode(java.util.UUID.randomUUID().toString(), name.ifBlank { "$host:$port" }, link, kind, host, port)
     }.getOrNull()
 
     fun materialize(node: DesktopNode, localPort: Int): File {
