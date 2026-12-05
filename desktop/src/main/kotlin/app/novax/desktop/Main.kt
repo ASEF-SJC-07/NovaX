@@ -1027,29 +1027,37 @@ internal object DesktopSubscriptionStore {
     }
 
     fun refresh(sub: DesktopSubscription): List<DesktopNode> {
-        val c = java.net.URL(sub.url).openConnection() as java.net.HttpURLConnection
-        c.connectTimeout = 5_000
-        c.readTimeout = 8_000
-        c.setRequestProperty("User-Agent", "NovaX/1.0")
-        val bytes = c.inputStream.use { input ->
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16_384)
-            var total = 0
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                total += n
-                require(total <= 5_000_000) { "اشتراک بیش از حد بزرگ است" }
-                out.write(buffer, 0, n)
+        val connection = java.net.URL(sub.url).openConnection() as java.net.HttpURLConnection
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("User-Agent", "NovaX/1.0")
+        val bytes = try {
+            require(connection.responseCode in 200..299) { "سرور اشتراک پاسخ معتبر نداد: " + connection.responseCode }
+            connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16_384)
+                var total = 0
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    require(total <= 8_000_000) { "اشتراک بیش از حد بزرگ است" }
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
             }
-            out.toByteArray()
-        }
+        } finally { connection.disconnect() }
         var body = bytes.toString(Charsets.UTF_8).trim().removePrefix("\uFEFF")
         if (!body.contains("://")) {
-            body = runCatching { String(Base64.getMimeDecoder().decode(body.filterNot(Char::isWhitespace)), Charsets.UTF_8).trim() }.getOrDefault(body)
+            val compact = body.filterNot(Char::isWhitespace)
+            body = runCatching { String(Base64.getMimeDecoder().decode(compact), Charsets.UTF_8).trim() }
+                .recoverCatching { String(Base64.getUrlDecoder().decode(compact), Charsets.UTF_8).trim() }
+                .getOrDefault(body)
         }
-        val nodes = parseNodes(body)
-        require(nodes.isNotEmpty()) { "هیچ کانفیگ قابل پشتیبانی در اشتراک پیدا نشد" }
+        val parsed = parseNodes(body).distinctBy { it.raw }
+        require(parsed.isNotEmpty()) { "هیچ کانفیگ قابل پشتیبانی در اشتراک پیدا نشد" }
+        val previous = loadNodes(sub.id).associateBy { it.raw }
+        val nodes = parsed.map { fresh -> previous[fresh.raw]?.let { fresh.copy(id = it.id) } ?: fresh }
         saveNodes(sub.id, nodes)
         return nodes
     }
