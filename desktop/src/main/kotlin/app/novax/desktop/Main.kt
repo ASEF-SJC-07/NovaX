@@ -48,6 +48,9 @@ private val PALETTES = listOf(
     DesktopPalette("آمولد", Color(0xFF8B5CF6), Color(0xFF06B6D4), Color(0xFF000000), Color(0xFF0B0B0F)),
 )
 private val themeFile get() = File(System.getProperty("user.home"), ".novax/theme.txt")
+private val dnsEnabledFile get() = File(System.getProperty("user.home"), ".novax/dns-enabled.txt")
+private fun loadDnsEnabled(): Boolean = runCatching { dnsEnabledFile.readText().trim().toBooleanStrict() }.getOrDefault(true)
+private fun saveDnsEnabled(enabled: Boolean) { runCatching { dnsEnabledFile.parentFile.mkdirs(); dnsEnabledFile.writeText(enabled.toString()) } }
 private fun loadTheme(): Int = runCatching { themeFile.readText().trim().toInt() }.getOrDefault(0).coerceIn(0, PALETTES.lastIndex)
 private fun saveTheme(i: Int) { runCatching { themeFile.parentFile.mkdirs(); themeFile.writeText(i.toString()) } }
 
@@ -84,6 +87,7 @@ private fun DesktopUi(initialFile: String?) {
     var nodePings by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var nodesPingBusy by remember { mutableStateOf(false) }
     var themeIdx by remember { mutableStateOf(loadTheme()) }
+    var dnsEnabled by remember { mutableStateOf(loadDnsEnabled()) }
     var tab by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -484,7 +488,7 @@ private fun DesktopUi(initialFile: String?) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !running && config != null, onClick = {
                     try {
-                        runner.start(engine, config!!, tun, port.toIntOrNull()?.takeIf { it in 1..65535 } ?: error("پورت نامعتبر است"))
+                        runner.start(engine, config!!, tun, port.toIntOrNull()?.takeIf { it in 1..65535 } ?: error("پورت نامعتبر است"), dnsEnabled)
                         if (systemProxy) runner.enableSystemProxy(port.toIntOrNull() ?: error("پورت نامعتبر است"))
                         running = true
                         status = "هسته فعال است. گزارش اجرا: %USERPROFILE%\\.novax\\core.log"
@@ -501,6 +505,10 @@ private fun DesktopUi(initialFile: String?) {
                 var upd by remember { mutableStateOf<Update.Info?>(null) }
                 LaunchedEffect(Unit) { upd = withContext(Dispatchers.IO) { Update.latest() } }
                 Text("نسخهٔ فعلی: " + Update.currentVersion, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dnsEnabled, onCheckedChange = { dnsEnabled = it; saveDnsEnabled(it) }, enabled = !running)
+                    Text("فعال‌سازی DNS")
+                }
                 upd?.let { u ->
                     Button(onClick = { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(u.url)) } }) { Text("نسخهٔ جدید " + u.tag + " آماده است — دانلود") }
                 }
