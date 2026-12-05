@@ -148,9 +148,11 @@ private fun DesktopUi(initialFile: String?) {
                             try {
                                 if (connection.responseCode !in 200..299) return@runCatching null
                                 val body = connection.inputStream.bufferedReader().use { it.readText() }
-                                fun field(name: String): String =
-                                    Regex("\\"" + name + "\\"\\s*:\\s*\\"([^\\"]*)\\"")
-                                        .find(body)?.groupValues?.getOrNull(1).orEmpty()
+                                fun field(name: String): String {
+                                    val marker = "\"" + name + "\""
+                                    val after = body.substringAfter(marker, "")
+                                    return after.substringAfter(":", "").trim().removePrefix("\"").substringBefore("\"")
+                                }
                                 val ip = field("ip")
                                 if (ip.isBlank()) return@runCatching null
                                 val country = field(countryField)
