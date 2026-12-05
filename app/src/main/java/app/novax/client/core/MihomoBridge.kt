@@ -43,7 +43,7 @@ object MihomoBridge {
     } catch (_: Throwable) { false }
 
     @Suppress("UNCHECKED_CAST")
-    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, useLocalGeo: Boolean, dnsEnabled: Boolean): String {
+    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, useLocalGeo: Boolean, dnsEnabled: Boolean = true): String {
         val loaded = Yaml(SafeConstructor(LoaderOptions())).load<Any>(raw) as? Map<Any?, Any?>
             ?: throw IllegalArgumentException("فایل YAML معتبر نیست")
         val root = LinkedHashMap<Any?, Any?>(loaded)
