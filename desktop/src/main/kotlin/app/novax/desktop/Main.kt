@@ -721,7 +721,7 @@ private fun detectEngine(file: File): Engine? = runCatching {
 }.getOrNull()
 
 /** sing-box config: keep the user's file, add a local mixed inbound (and a TUN inbound when asked). */
-private fun singBoxConfigText(file: File, tun: Boolean, port: Int): String {
+private fun singBoxConfigText(file: File, tun: Boolean, port: Int, dnsEnabled: Boolean): String {
     val root = LinkedHashMap(loadJsonMap(file.readText()))
     val existing = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
         .map { m -> m.entries.associate { it.key.toString() to it.value } }
@@ -739,6 +739,12 @@ private fun singBoxConfigText(file: File, tun: Boolean, port: Int): String {
         val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()).toMutableMap()
         route.putIfAbsent("auto_detect_interface", true)
         root["route"] = route
+    }
+    if (!dnsEnabled) {
+        root.remove("dns")
+        val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()).toMutableMap()
+        route.remove("default_domain_resolver")
+        if (route.isNotEmpty()) root["route"] = route
     }
     return toJson(root)
 }
