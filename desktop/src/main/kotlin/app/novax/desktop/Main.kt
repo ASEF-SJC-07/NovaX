@@ -883,7 +883,7 @@ private class CoreRunner {
                 val root = Yaml().load<MutableMap<String, Any?>>(config.readText())
                     ?: error("ساختار JSON کانفیگ معتبر نیست")
                 root.remove("dns")
-                target.writeText(jsonEncode(root))
+                target.writeText(toJson(root))
             }
             Engine.SINGBOX -> {
                 target.writeText(singBoxConfigText(config, tun, port, dnsEnabled))
