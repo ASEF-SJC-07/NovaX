@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import app.novax.client.data.IpInfo
 import app.novax.client.data.UpdateCheck
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +85,6 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
         }
 
         Spacer(Modifier.height(14.dp))
-        IpCard(s is VpnState.Connected)
         UpdateBanner()
         Spacer(Modifier.height(14.dp))
         GlassCard(Modifier.fillMaxWidth(), onClick = onOpenServers) {
@@ -209,37 +207,6 @@ private fun ConnectButton(state: VpnState, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun IpCard(connected: Boolean) {
-    val real by IpInfo.real.collectAsStateWithLifecycle()
-    val cur by IpInfo.current.collectAsStateWithLifecycle()
-    LaunchedEffect(connected) {
-        if (connected) { delay(2500); IpInfo.refresh(true) } else IpInfo.refresh(false)
-    }
-    val c = cur
-    val r = real
-    val (color, label) = when {
-        c == null -> Color.White to "مشخص نشد"
-        !connected -> Color.White to "قبل از اتصال"
-        r != null && c.ip == r.ip -> Amber to "مخفی نشده"
-        c.cc.equals("IR", true) -> Rose to "خروجی ایران؛ بد"
-        else -> Mint to "عالی؛ مخفی شد"
-    }
-    GlassCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).clip(RoundedCornerShape(6.dp)).background(color))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("IP شما", color = TextLo, fontSize = 12.sp)
-                Text(c?.ip ?: "—", color = TextHi, fontWeight = FontWeight.SemiBold)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                if (c != null && c.cc.isNotBlank()) Text(c.cc, color = TextLo, fontSize = 11.sp)
-            }
-        }
-    }
-}
 
 @Composable
 private fun UpdateBanner() {
