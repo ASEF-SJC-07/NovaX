@@ -107,6 +107,8 @@ fun SettingsScreen(onPickApps: () -> Unit) {
                     stringResource(R.string.mux_concurrency), number = true)
             }
             SwitchRow(stringResource(R.string.sniffing), stringResource(R.string.sniffing_desc), st.sniffing) { v -> upd { it.copy(sniffing = v) } }
+            Text(stringResource(R.string.remote_dns), color = TextLo, fontSize = 12.sp)
+            NovaField(st.remoteDns, { v -> upd { it.copy(remoteDns = v.trim()) } }, "DoH URL")
         }
 
         SectionCard(R.string.sec_routing, Icons.Rounded.AltRoute) {
@@ -136,6 +138,7 @@ fun SettingsScreen(onPickApps: () -> Unit) {
             SwitchRow(stringResource(R.string.block_ads), stringResource(R.string.block_ads_desc), st.blockAds) { v -> upd { it.copy(blockAds = v) } }
             NovaField(st.directDomains, { v -> upd { it.copy(directDomains = v) } }, stringResource(R.string.direct_domains), hint = stringResource(R.string.domains_hint))
             NovaField(st.blockDomains, { v -> upd { it.copy(blockDomains = v) } }, stringResource(R.string.block_domains), hint = stringResource(R.string.domains_hint))
+            NovaField(st.domesticDns, { v -> upd { it.copy(domesticDns = v.trim()) } }, stringResource(R.string.domestic_dns))
         }
 
         SectionCard(R.string.sec_about, Icons.Rounded.Info) {
