@@ -72,16 +72,16 @@ class NovaVpnService : VpnService() {
             // Mihomo child process, which then applies the YAML's groups and rules.
             CoreBridge.init(applicationContext)
             val cfg = if (isMihomo) {
-                val port = MihomoBridge.start(applicationContext, profile.link, CoreBridge.assetsDir(this), st.dnsEnabled)
+                val port = MihomoBridge.start(applicationContext, profile.link, CoreBridge.assetsDir(this))
                 ConfigBuilder.buildForMihomo(port, st)
             } else if (isSingBox) {
-                val port = SingBoxBridge.start(applicationContext, profile.link, st.dnsEnabled)
+                val port = SingBoxBridge.start(applicationContext, profile.link)
                 ConfigBuilder.buildForMihomo(port, st)
             } else {
                 ConfigBuilder.build(profile, st, CoreBridge.assetsDir(this))
             }
             currentCoroutineContext().ensureActive()
-            val pfd = buildTun(st, mihomo = false, dnsEnabled = st.dnsEnabled) ?: error("VPN permission was revoked")
+            val pfd = buildTun(st, mihomo = false) ?: error("VPN permission was revoked")
             tun = pfd
             coreFd = pfd.dup().detachFd()
             currentCoroutineContext().ensureActive()
@@ -122,16 +122,11 @@ class NovaVpnService : VpnService() {
         return if (mihomo && nativeMissing) "هستهٔ جانبی (Mihomo / sing-box) اجرا نشد — $text" else text
     }
 
-    private fun buildTun(st: AppSettings, mihomo: Boolean, dnsEnabled: Boolean): ParcelFileDescriptor? {
+    private fun buildTun(st: AppSettings, mihomo: Boolean): ParcelFileDescriptor? {
         val b = Builder().setSession("NovaX").setMtu(st.mtu)
             .addAddress("10.10.14.1", 30).addRoute("0.0.0.0", 0)
-        if (dnsEnabled) {
-            if (mihomo) b.addDnsServer("10.10.14.2")
-            else b.addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
-        }
         if (st.ipv6) {
             b.addAddress("fd10:14::1", 126).addRoute("::", 0)
-            if (dnsEnabled) b.addDnsServer(if (mihomo) "fd10:14::2" else "2606:4700:4700::1111")
         }
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
         if (st.perAppMode == 1 && st.apps.isNotEmpty()) {
