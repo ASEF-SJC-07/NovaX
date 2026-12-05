@@ -175,14 +175,6 @@ fun FreeScreen(onOpenServers: () -> Unit) {
             cleanDialog = true
         }
         Spacer(Modifier.height(8.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("شکن" to "178.22.122.100", "۴۰۳" to "10.202.10.202", "الکترو" to "78.157.42.100", "رادار" to "10.202.10.10", "بگذر" to "185.55.226.26").forEach { (n, ip) ->
-                    NovaChip(if (st.domesticDns == ip) "$n ✓" else n, st.domesticDns == ip) {
-                        Store.updateSettings { it.copy(domesticDns = ip) }; toast("DNS روی $n تنظیم شد")
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(8.dp))
     }
 
