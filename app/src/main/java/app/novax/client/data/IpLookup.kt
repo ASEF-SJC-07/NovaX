@@ -16,22 +16,38 @@ data class IpDetails(
 }
 
 object IpLookup {
-    fun fetch(): IpDetails? = runCatching {
-        val connection = (URL("https://ipwho.is/").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 4000
-            readTimeout = 4000
-            setRequestProperty("Accept", "application/json")
+    private val providers = listOf(
+        "https://ipwho.is/" to Triple("country", "country_code", "success"),
+        "https://ipapi.co/json/" to Triple("country_name", "country_code", ""),
+        "https://ipinfo.io/json" to Triple("country", "country", ""),
+    )
+
+    /** Called after VPN connection; try independent geo-IP providers instead of trusting one API. */
+    fun fetch(): IpDetails? {
+        for ((endpoint, fields) in providers) {
+            val result = runCatching {
+                val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 4500
+                    readTimeout = 4500
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "NovaX/1.0")
+                }
+                try {
+                    if (connection.responseCode !in 200..299) return@runCatching null
+                    val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    if (fields.third == "success" && !json.optBoolean("success", false)) return@runCatching null
+                    val ip = json.optString("ip").trim()
+                    if (ip.isBlank()) return@runCatching null
+                    val country = json.optString(fields.first).trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                    val code = json.optString(fields.second).trim().uppercase()
+                    IpDetails(ip, country, code)
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()
+            if (result != null) return result
         }
-        try {
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            if (!json.optBoolean("success", false)) return null
-            val ip = json.optString("ip").trim()
-            if (ip.isBlank()) return null
-            IpDetails(ip, json.optString("country", "Unknown"), json.optString("country_code", ""))
-        } finally {
-            connection.disconnect()
-        }
-    }.getOrNull()
+        return null
+    }
 }
