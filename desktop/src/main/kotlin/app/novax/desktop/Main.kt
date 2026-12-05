@@ -69,12 +69,16 @@ private fun localProxyFor(engine: Engine, file: File, fallbackPort: Int): java.n
             val root = Yaml().load<Any>(mihomoYamlText(file)) as? Map<*, *> ?: emptyMap<Any, Any>()
             proxy(java.net.Proxy.Type.HTTP, root["mixed-port"] ?: root["port"])
                 ?: proxy(java.net.Proxy.Type.SOCKS, root["socks-port"])
+                ?: java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
         }
         Engine.XRAY -> {
             val root = loadJsonMap(file.readText())
             val inbound = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-                .firstOrNull { it["protocol"]?.toString()?.lowercase() in setOf("http", "socks") }
-            if (inbound == null) null else {
+                .firstOrNull {
+                    it["protocol"]?.toString()?.lowercase() in setOf("http", "socks") &&
+                        (it["listen"] == null || it["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
+                }
+            if (inbound == null) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort)) else {
                 val type = if (inbound["protocol"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
                 proxy(type, inbound["port"])
             }
@@ -82,9 +86,11 @@ private fun localProxyFor(engine: Engine, file: File, fallbackPort: Int): java.n
         Engine.SINGBOX -> {
             val root = loadJsonMap(file.readText())
             val inbounds = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-            val inbound = inbounds.firstOrNull { it["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") }
-            if (inbound == null && inbounds.isEmpty()) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
-            else if (inbound == null) null
+            val inbound = inbounds.firstOrNull {
+                it["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") &&
+                    (it["listen"] == null || it["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
+            }
+            if (inbound == null) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
             else {
                 val type = if (inbound["type"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
                 proxy(type, inbound["listen_port"])
@@ -154,15 +160,16 @@ private fun DesktopUi(initialFile: String?) {
             publicFlag = "🌐"
         } else {
             val fallbackPort = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 7890
-            val routeProxy = when {
-                tun -> java.net.Proxy.NO_PROXY
-                config != null -> localProxyFor(engine, config!!, fallbackPort)
+            // Query through the core's own loopback inbound. Do not use NO_PROXY in TUN mode:
+            // that would report the machine's direct ISP address instead of the tunnel egress.
+            val routeProxy = if (config != null) {
+                localProxyFor(engine, config!!, fallbackPort)
                     ?: if (systemProxy) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort)) else null
-                systemProxy -> java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
-                else -> null
-            }
+            } else if (systemProxy) {
+                java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
+            } else null
             if (routeProxy == null) {
-                publicIp = "برای دیدن IP خروجی، پراکسی سیستم یا TUN را فعال کن"
+                publicIp = "پروکسی محلی هسته برای بررسی IP در دسترس نیست"
                 publicCountry = ""
                 publicFlag = "🌐"
             } else {
@@ -747,6 +754,46 @@ private fun detectEngine(file: File): Engine? = runCatching {
     }
 }.getOrNull()
 
+/** Add a private loopback HTTP inbound for IP lookup when an Xray profile has no local proxy. */
+private fun xrayConfigText(file: File, port: Int): String {
+    val root = LinkedHashMap(loadJsonMap(file.readText()))
+    val inbounds = (root["inbounds"] as? List<*>)?.filterIsInstance<Map<*, *>>()
+        .orEmpty().map { it.entries.associate { e -> e.key.toString() to e.value } }.toMutableList()
+    val hasLocalProxy = inbounds.any { inbound ->
+        inbound["protocol"]?.toString()?.lowercase() in setOf("http", "socks") &&
+            (inbound["listen"] == null || inbound["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
+    }
+    if (!hasLocalProxy) {
+        val tag = "novax-ip-in"
+        inbounds += linkedMapOf(
+            "tag" to tag, "listen" to "127.0.0.1", "port" to port,
+            "protocol" to "http", "settings" to linkedMapOf<String, Any?>(),
+        )
+        val outs = (root["outbounds"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        val preferred = outs.firstOrNull {
+            it["tag"]?.toString()?.lowercase() !in setOf("direct", "block")
+        } ?: outs.firstOrNull()
+        if (preferred != null) {
+            val outbounds = outs.map { it.entries.associate { e -> e.key.toString() to e.value }.toMutableMap() }.toMutableList()
+            var targetTag = preferred["tag"]?.toString()
+            if (targetTag.isNullOrBlank()) {
+                targetTag = "novax-default-proxy"
+                val index = outs.indexOf(preferred)
+                outbounds[index]["tag"] = targetTag
+                root["outbounds"] = outbounds
+            }
+            val routing = ((root["routing"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+                ?: emptyMap()).toMutableMap()
+            val rules = (routing["rules"] as? List<*>)?.toMutableList() ?: mutableListOf()
+            rules.add(0, linkedMapOf("type" to "field", "inboundTag" to listOf(tag), "outboundTag" to targetTag))
+            routing["rules"] = rules
+            root["routing"] = routing
+        }
+    }
+    root["inbounds"] = inbounds
+    return toJson(root)
+}
+
 /** sing-box config: keep the user's file, add a local mixed inbound (and a TUN inbound when asked). */
 private fun singBoxConfigText(file: File, tun: Boolean, port: Int): String {
     val root = LinkedHashMap(loadJsonMap(file.readText()))
@@ -758,10 +805,32 @@ private fun singBoxConfigText(file: File, tun: Boolean, port: Int): String {
         "type" to "tun", "tag" to "novax-tun", "address" to listOf("172.19.0.1/30"),
         "auto_route" to true, "strict_route" to true, "stack" to "mixed",
     )
-    if (kept.isEmpty()) added += linkedMapOf(
-        "type" to "mixed", "tag" to "novax-in", "listen" to "127.0.0.1", "listen_port" to port,
-    )
+    val localProxy = kept.firstOrNull { inbound ->
+        inbound["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") &&
+            (inbound["listen"] == null || inbound["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
+    }
+    val ipInboundTag = if (localProxy != null) {
+        localProxy["tag"]?.toString()?.takeIf { it.isNotBlank() }
+    } else {
+        added += linkedMapOf(
+            "type" to "mixed", "tag" to "novax-ip-in", "listen" to "127.0.0.1", "listen_port" to port,
+        )
+        "novax-ip-in"
+    }
     root["inbounds"] = kept + added
+    if (ipInboundTag != null) {
+        val outbounds = (root["outbounds"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        val preferred = (root["route"] as? Map<*, *>)?.get("final")?.toString()?.takeIf { it.isNotBlank() }
+            ?: outbounds.firstOrNull { it["tag"]?.toString()?.lowercase() !in setOf("direct", "block") }?.get("tag")?.toString()
+        if (!preferred.isNullOrBlank()) {
+            val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+                ?: emptyMap()).toMutableMap()
+            val rules = (route["rules"] as? List<*>)?.toMutableList() ?: mutableListOf()
+            rules.add(0, linkedMapOf("inbound" to listOf(ipInboundTag), "outbound" to preferred))
+            route["rules"] = rules
+            root["route"] = route
+        }
+    }
     if (tun) {
         val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()).toMutableMap()
         route.putIfAbsent("auto_detect_interface", true)
@@ -887,6 +956,9 @@ internal class CoreRunner {
             Engine.CLASH -> {
                 @Suppress("UNCHECKED_CAST")
                 val root = Yaml().load<MutableMap<String, Any?>>(mihomoYamlText(config))
+                if (root["mixed-port"] == null && root["port"] == null && root["socks-port"] == null) {
+                    root["mixed-port"] = port
+                }
                 if (tun) {
                     @Suppress("UNCHECKED_CAST")
                     val tunConfig = (root["tun"] as? MutableMap<String, Any?>) ?: linkedMapOf<String, Any?>().also { root["tun"] = it }
@@ -898,7 +970,7 @@ internal class CoreRunner {
                 }
                 target.writeText(Yaml().dump(root))
             }
-            Engine.XRAY -> Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            Engine.XRAY -> target.writeText(xrayConfigText(config, port))
             Engine.SINGBOX -> {
                 target.writeText(singBoxConfigText(config, tun, port))
                 if (tun) check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }

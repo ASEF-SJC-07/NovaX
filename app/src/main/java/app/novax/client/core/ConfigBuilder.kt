@@ -6,6 +6,8 @@ import java.io.File
 
 object ConfigBuilder {
 
+    const val IP_PROXY_PORT = 10809
+
     private fun arr(vararg s: String) = JSONArray(s.toList())
     private fun arrOf(l: List<String>) = JSONArray(l)
     private fun isIp(h: String) = h.contains(':') || Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(h)
@@ -128,6 +130,11 @@ object ConfigBuilder {
             if (s.bridgeUdp) rules.put(rule("bridge") { put("network", "udp") })
         }
         rules.toMain { put("network", "tcp,udp") }
+        if (!forTest) rules.put(0, if (useBalancer) {
+            balRule("main") { put("inboundTag", arr("novax-ip-in")) }
+        } else {
+            rule(proxyTag) { put("inboundTag", arr("novax-ip-in")) }
+        })
 
         val routing = JSONObject()
             .put("domainStrategy", if (s.bypassIran) "IPIfNonMatch" else "AsIs")
@@ -164,7 +171,13 @@ object ConfigBuilder {
                 .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
             if (s.sniffing) tun.put("sniffing", JSONObject().put("enabled", true)
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
-            root.put("inbounds", JSONArray().put(tun))
+            val ipProxy = JSONObject()
+                .put("tag", "novax-ip-in")
+                .put("listen", "127.0.0.1")
+                .put("port", IP_PROXY_PORT)
+                .put("protocol", "socks")
+                .put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+            root.put("inbounds", JSONArray().put(tun).put(ipProxy))
         }
         val policy = JSONObject()
             .put("levels", JSONObject().put("8", JSONObject()
@@ -190,6 +203,7 @@ object ConfigBuilder {
             .put(JSONObject().put("tag", "block").put("protocol", "blackhole").put("settings", JSONObject()))
         val rules = JSONArray()
         if (s.blockQuic) rules.put(rule("block") { put("network", "udp"); put("port", "443") })
+        rules.put(0, rule("proxy") { put("inboundTag", arr("novax-ip-in")) })
         rules.put(rule("proxy") { put("network", "tcp,udp") })
         val tun = JSONObject()
             .put("tag", "tun-in")
@@ -200,7 +214,11 @@ object ConfigBuilder {
         return JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
             .put("dns", JSONObject().put("servers", JSONArray().put("1.1.1.1")).put("tag", "dns-internal"))
-            .put("inbounds", JSONArray().put(tun))
+            .put("inbounds", JSONArray().put(tun).put(
+                JSONObject().put("tag", "novax-ip-in").put("listen", "127.0.0.1")
+                    .put("port", IP_PROXY_PORT).put("protocol", "socks")
+                    .put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+            ))
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
             .put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
