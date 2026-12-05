@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import app.novax.client.data.UpdateCheck
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,7 +111,6 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        UpdateBanner()
         Spacer(Modifier.height(14.dp))
         GlassCard(Modifier.fillMaxWidth(), onClick = onOpenServers) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,21 +229,5 @@ private fun ConnectButton(state: VpnState, onClick: () -> Unit) {
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.PowerSettingsNew, null, tint = Color.White, modifier = Modifier.size(64.dp)) }
-    }
-}
-
-
-@Composable
-private fun UpdateBanner() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var up by remember { mutableStateOf<UpdateCheck.Update?>(null) }
-    LaunchedEffect(Unit) { up = UpdateCheck.latest() }
-    up?.let { u ->
-        Spacer(Modifier.height(10.dp))
-        GlassCard(Modifier.fillMaxWidth(), onClick = {
-            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }) {
-            Text("نسخهٔ جدید ${u.tag} آماده است؛ برای دانلود لمس کن", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
     }
 }
