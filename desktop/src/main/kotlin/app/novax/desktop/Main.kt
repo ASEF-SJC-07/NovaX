@@ -133,6 +133,15 @@ private fun DesktopUi(initialFile: String?) {
             tab = 0
         } catch (e: Exception) { status = "باز کردن کانفیگ ناموفق بود: ${e.message}" }
     }
+    suspend fun testDesktopNode(node: DesktopNode): Long = withContext(Dispatchers.IO) {
+        if (node.kind == "share") {
+            val testPort = java.net.ServerSocket(0).use { it.localPort }
+            val testConfig = DesktopSubscriptionStore.materialize(node, testPort)
+            runCatching { runner.probeXray(testConfig, testPort) }.getOrDefault(-1L)
+        } else {
+            DesktopSubscriptionStore.ping(node)
+        }
+    }
 
     val pal = PALETTES[themeIdx]
     MaterialTheme(colorScheme = darkColorScheme(
@@ -224,7 +233,12 @@ private fun DesktopUi(initialFile: String?) {
                             scope.launch {
                                 nodePings = withContext(Dispatchers.IO) {
                                     coroutineScope {
-                                        subNodes.map { node -> async { node.id to DesktopSubscriptionStore.ping(node) } }.awaitAll().toMap()
+                                        val permits = kotlinx.coroutines.sync.Semaphore(4)
+                                        subNodes.map { node ->
+                                            async {
+                                                permits.withPermit { node.id to testDesktopNode(node) }
+                                            }
+                                        }.awaitAll().toMap()
                                     }
                                 }
                                 nodesPingBusy = false
@@ -253,7 +267,7 @@ private fun DesktopUi(initialFile: String?) {
                             Text(nodePings[node.id]?.let { if (it > 0) "${it} ms" else "قطع" } ?: "—", style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(onClick = {
                                 scope.launch {
-                                    val value = withContext(Dispatchers.IO) { DesktopSubscriptionStore.ping(node) }
+                                    val value = testDesktopNode(node)
                                     nodePings = nodePings + (node.id to value)
                                 }
                             }) { Text("پینگ") }
@@ -749,6 +763,7 @@ private class CoreRunner {
     private val proxyBackup = File(home, "windows-proxy-backup.txt")
     private val proxyKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
 
+    @Synchronized
     private fun installBundledCore(engine: Engine): File {
         val name = when (engine) {
             Engine.XRAY, Engine.WIREGUARD -> "xray.exe"
@@ -762,6 +777,49 @@ private class CoreRunner {
         target.parentFile.mkdirs()
         stream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
         return target
+    }
+
+    /** Measures real HTTPS latency through the selected Xray outbound, not just the TCP handshake. */
+    fun probeXray(config: File, proxyPort: Int): Long {
+        val binary = installBundledCore(Engine.XRAY)
+        val log = File(home, "probe-xray-$proxyPort.log")
+        val probe = ProcessBuilder(binary.absolutePath, "run", "-c", config.absolutePath)
+            .directory(config.absoluteFile.parentFile ?: home)
+            .redirectErrorStream(true)
+            .redirectOutput(log)
+            .start()
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            var ready = false
+            while (System.nanoTime() < deadline) {
+                if (!probe.isAlive) {
+                    val detail = log.takeIf { it.isFile }?.readText()?.takeLast(2500).orEmpty()
+                    error("هستهٔ تست متوقف شد: ${detail.ifBlank { log.absolutePath }}")
+                }
+                ready = runCatching {
+                    Socket().use { it.connect(InetSocketAddress("127.0.0.1", proxyPort), 120) }
+                    true
+                }.getOrDefault(false)
+                if (ready) break
+                Thread.sleep(45)
+            }
+            check(ready) { "پروکسی آزمایشی در زمان مقرر آماده نشد." }
+            val started = System.nanoTime()
+            val connection = (java.net.URL("https://www.gstatic.com/generate_204").openConnection(
+                java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort))
+            ) as java.net.HttpURLConnection)
+            connection.connectTimeout = 2_500
+            connection.readTimeout = 2_500
+            connection.instanceFollowRedirects = false
+            try {
+                val code = connection.responseCode
+                check(code in 200..399) { "تست HTTP پاسخ نامعتبر داد: $code" }
+                return (System.nanoTime() - started) / 1_000_000
+            } finally { connection.disconnect() }
+        } finally {
+            probe.destroy()
+            if (!probe.waitFor(1, TimeUnit.SECONDS)) probe.destroyForcibly()
+        }
     }
 
     /** Runs a short validation command and fails with the core's own message if it rejects the config. */
