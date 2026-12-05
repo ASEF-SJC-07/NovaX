@@ -858,7 +858,7 @@ private class CoreRunner {
             }
             Engine.XRAY -> Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             Engine.SINGBOX -> {
-                target.writeText(singBoxConfigText(config, tun, port, dnsEnabled))
+                target.writeText(singBoxConfigText(config, tun, port))
                 if (tun) check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
             }
             Engine.WIREGUARD -> target.writeText(wireGuardXrayConfig(config.readText(), port))
