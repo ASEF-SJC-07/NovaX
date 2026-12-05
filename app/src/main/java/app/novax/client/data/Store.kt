@@ -175,13 +175,12 @@ object Store {
 
     /** Discover into a temporary batch. Nothing is written to the user's server list yet. */
     suspend fun discoverFree(sources: List<String> = emptyList()): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
-        FreeConfigs.telegramProxy = RemoteSources.telegramProxy(appCtx)
         freeFound.value = emptyList()
         try {
             FreeConfigs.fetchAndTest(
                 ctx = appCtx,
                 st = settings.value,
-                sources = sources.ifEmpty { RemoteSources.listSources(appCtx) + RemoteSources.telegramUrls(appCtx) },
+                sources = sources.ifEmpty { RemoteSources.listSources(appCtx) },
                 onProgress = { freeStatus.value = it },
                 onWorking = { profile, ms ->
                     freeFound.update { current ->
@@ -218,37 +217,6 @@ object Store {
         return addSub(name, url) to true
     }
 
-    /**
-     * Registers a free Cloudflare WARP device. With [endpoints] of size > 1 every endpoint is tested
-     * through the core and the fastest one is kept (falls back to the first when testing is unavailable).
-     */
-    suspend fun addWarp(endpoints: List<String>): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val first = endpoints.first()
-        val conf = Warp.generate(first)
-        fun profileFor(ep: String) = LinkParser.parseAny(conf.replace("Endpoint = $first", "Endpoint = $ep")).firstOrNull()
-        var best = first
-        if (endpoints.size > 1) {
-            val real = runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
-            if (real) {
-                val dir = CoreBridge.assetsDir(appCtx)
-                val url = settings.value.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" }
-                val scored = coroutineScope {
-                    endpoints.map { ep ->
-                        async {
-                            val ms = runCatching {
-                                CoreBridge.measureDelay(ConfigBuilder.build(profileFor(ep)!!, settings.value, dir, forTest = true), url)
-                            }.getOrDefault(-1L)
-                            ep to ms
-                        }
-                    }.awaitAll()
-                }
-                scored.filter { it.second > 0 }.minByOrNull { it.second }?.let { best = it.first }
-            }
-        }
-        val parsed = LinkParser.parseAny(conf.replace("Endpoint = $first", "Endpoint = $best")).map { it.copy(name = "WARP • $best") }
-        addProfiles(parsed) to best
-    }
-
     fun discardFreeBatch() {
         freeFound.value = emptyList()
         freeStatus.value = ""
@@ -273,11 +241,20 @@ object Store {
     suspend fun refreshSub(sub: Subscription): Int = withContext(Dispatchers.IO) {
         if (sub.url == FreeConfigs.SUB_URL) return@withContext refreshFree()
         val body = fetch(sub.url)
-        val parsed = LinkParser.parseAny(body).map { it.copy(subId = sub.id) }
-        if (parsed.isEmpty()) return@withContext 0
-        val oldLink = selectedProfile()?.link
-        profiles.value = profiles.value.filter { it.subId != sub.id } + parsed
-        val keep = profiles.value.firstOrNull { it.link == oldLink } ?: profiles.value.firstOrNull()
+        val parsedRaw = LinkParser.parseAny(body).distinctBy { it.link }
+        if (parsedRaw.isEmpty()) return@withContext 0
+
+        // Reuse IDs for unchanged links and keep the selected server stable across refreshes.
+        val previous = profiles.value.filter { it.subId == sub.id }.associateBy { it.link }
+        val parsed = parsedRaw.map { fresh ->
+            (previous[fresh.link]?.let { fresh.copy(id = it.id) } ?: fresh).copy(subId = sub.id)
+        }
+        val oldSelected = selectedProfile()
+        val merged = profiles.value.filterNot { it.subId == sub.id } + parsed
+        profiles.value = merged
+        val keep = oldSelected?.let { selected -> merged.firstOrNull { it.link == selected.link } }
+            ?: merged.firstOrNull { it.id == selectedId.value }
+            ?: merged.firstOrNull()
         selectedId.value = keep?.id
         saveProfiles()
         parsed.size

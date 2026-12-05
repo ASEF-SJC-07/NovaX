@@ -51,11 +51,47 @@ private val themeFile get() = File(System.getProperty("user.home"), ".novax/them
 private fun loadTheme(): Int = runCatching { themeFile.readText().trim().toInt() }.getOrDefault(0).coerceIn(0, PALETTES.lastIndex)
 private fun saveTheme(i: Int) { runCatching { themeFile.parentFile.mkdirs(); themeFile.writeText(i.toString()) } }
 
-private enum class Engine(val label: String) {
+internal enum class Engine(val label: String) {
     XRAY("Xray"), CLASH("Mihomo"), SINGBOX("sing-box"),
     /** WireGuard runs on the Xray core (its built-in WireGuard outbound). */
     WIREGUARD("WireGuard"),
 }
+
+private fun localProxyFor(engine: Engine, file: File, fallbackPort: Int): java.net.Proxy? = runCatching {
+    fun proxy(type: java.net.Proxy.Type, rawPort: Any?): java.net.Proxy? {
+        val p = (rawPort as? Number)?.toInt() ?: rawPort?.toString()?.toIntOrNull() ?: return null
+        if (p !in 1..65535) return null
+        return java.net.Proxy(type, InetSocketAddress("127.0.0.1", p))
+    }
+    when (engine) {
+        Engine.WIREGUARD -> java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
+        Engine.CLASH -> {
+            val root = Yaml().load<Any>(mihomoYamlText(file)) as? Map<*, *> ?: emptyMap<Any, Any>()
+            proxy(java.net.Proxy.Type.HTTP, root["mixed-port"] ?: root["port"])
+                ?: proxy(java.net.Proxy.Type.SOCKS, root["socks-port"])
+        }
+        Engine.XRAY -> {
+            val root = loadJsonMap(file.readText())
+            val inbound = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+                .firstOrNull { it["protocol"]?.toString()?.lowercase() in setOf("http", "socks") }
+            if (inbound == null) null else {
+                val type = if (inbound["protocol"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
+                proxy(type, inbound["port"])
+            }
+        }
+        Engine.SINGBOX -> {
+            val root = loadJsonMap(file.readText())
+            val inbounds = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+            val inbound = inbounds.firstOrNull { it["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") }
+            if (inbound == null && inbounds.isEmpty()) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
+            else if (inbound == null) null
+            else {
+                val type = if (inbound["type"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
+                proxy(type, inbound["listen_port"])
+            }
+        }
+    }
+}.getOrNull()
 
 /** A path passed on the command line (Windows "Open with" / drag onto the exe) is opened on start. */
 fun main(args: Array<String>) = application {
@@ -111,32 +147,69 @@ private fun DesktopUi(initialFile: String?) {
     }
 
     val runner = remember { CoreRunner() }
-    LaunchedEffect(running) {
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val connection = java.net.URL("https://ipwho.is/").openConnection() as java.net.HttpURLConnection
-                connection.connectTimeout = 4000
-                connection.readTimeout = 4000
-                try {
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }
-                    fun field(name: String): String = body.substringAfter("\"$name\"", "")
-                        .substringAfter(":", "").trim().removePrefix("\"").takeWhile { it != '"' }
-                    val ip = field("ip")
-                    val country = field("country")
-                    val code = field("country_code").uppercase()
-                    val flag = code.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("").ifBlank { "🌐" }
-                    Triple(ip, country, flag)
-                } finally { connection.disconnect() }
-            }.getOrNull()
-        }
-        if (result != null && result.first.isNotBlank()) {
-            publicIp = result.first
-            publicCountry = result.second
-            publicFlag = result.third
-        } else {
-            publicIp = "در دسترس نیست"
+    LaunchedEffect(running, tun, systemProxy, port, engine, config) {
+        if (!running) {
+            publicIp = "پس از اتصال نمایش داده می‌شود"
             publicCountry = ""
             publicFlag = "🌐"
+        } else {
+            val fallbackPort = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 7890
+            val routeProxy = when {
+                tun -> java.net.Proxy.NO_PROXY
+                config != null -> localProxyFor(engine, config!!, fallbackPort)
+                    ?: if (systemProxy) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort)) else null
+                systemProxy -> java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
+                else -> null
+            }
+            if (routeProxy == null) {
+                publicIp = "برای دیدن IP خروجی، پراکسی سیستم یا TUN را فعال کن"
+                publicCountry = ""
+                publicFlag = "🌐"
+            } else {
+                publicIp = "در حال بررسی IP خروجی…"
+                val result = withContext(Dispatchers.IO) {
+                    val providers = listOf(
+                        Triple("https://ipwho.is/", "country", "country_code"),
+                        Triple("https://ipapi.co/json/", "country_name", "country_code"),
+                        Triple("https://ipinfo.io/json", "country", "country")
+                    )
+                    var found: Triple<String, String, String>? = null
+                    for ((url, countryField, codeField) in providers) {
+                        val attempt = runCatching {
+                            val connection = java.net.URL(url).openConnection(routeProxy) as java.net.HttpURLConnection
+                            connection.connectTimeout = 5000
+                            connection.readTimeout = 5000
+                            connection.setRequestProperty("Accept", "application/json")
+                            connection.setRequestProperty("User-Agent", "NovaX/1.0")
+                            try {
+                                if (connection.responseCode !in 200..299) return@runCatching null
+                                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                                fun field(name: String): String {
+                                    val marker = "\"" + name + "\""
+                                    val after = body.substringAfter(marker, "")
+                                    return after.substringAfter(":", "").trim().removePrefix("\"").substringBefore("\"")
+                                }
+                                val ip = field("ip")
+                                if (ip.isBlank()) return@runCatching null
+                                val country = field(countryField)
+                                val code = field(codeField).uppercase()
+                                Triple(ip, country, code)
+                            } finally { connection.disconnect() }
+                        }.getOrNull()
+                        if (attempt != null) { found = attempt; break }
+                    }
+                    found
+                }
+                if (result != null) {
+                    publicIp = result.first
+                    publicCountry = result.second
+                    publicFlag = result.third.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("").ifBlank { "🌐" }
+                } else {
+                    publicIp = "IP خروجی از مسیر تونل دریافت نشد"
+                    publicCountry = ""
+                    publicFlag = "🌐"
+                }
+            }
         }
     }
 
@@ -318,160 +391,87 @@ private fun DesktopUi(initialFile: String?) {
                 }
             }
             if (tab == 3) {
-            var warpIdx by remember { mutableStateOf(0) }
-            var warpCustom by remember { mutableStateOf("") }
-            var warpEndpoints by remember { mutableStateOf(listOf("162.159.192.1:2408")) }
-            var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
-            LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) { FreeConfigBatch.warpEndpointsNow() to FreeConfigBatch.subsNow() }
-                    .let { (w, s) -> warpEndpoints = w; subsList = s }
-            }
-            var freeBusy by remember { mutableStateOf(false) }
-            var freeKeepOnCancel by remember { mutableStateOf(false) }
-            var freeCanceling by remember { mutableStateOf(false) }
-            var freeProgress by remember { mutableStateOf("") }
-            val freeStaged = remember { mutableStateListOf<String>() }
-            var freeJob by remember { mutableStateOf<Job?>(null) }
+                var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
+                LaunchedEffect(Unit) {
+                    subsList = withContext(Dispatchers.IO) { FreeConfigBatch.subsNow() }
+                }
+                var freeBusy by remember { mutableStateOf(false) }
+                var freeKeepOnCancel by remember { mutableStateOf(false) }
+                var freeCanceling by remember { mutableStateOf(false) }
+                var freeProgress by remember { mutableStateOf("") }
+                val freeStaged = remember { mutableStateListOf<String>() }
+                var freeJob by remember { mutableStateOf<Job?>(null) }
 
-            Text("دریافت کانفیگ رایگان", style = MaterialTheme.typography.titleMedium)
-            Text("کانفیگ‌ها ابتدا در یک نوبت موقت جمع‌آوری و با TCP آزمایش می‌شوند؛ فقط پس از پایان یا انتخاب دکمهٔ سبز به کتابخانه اضافه خواهند شد.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !freeBusy, onClick = {
-                    freeStaged.clear()
-                    freeProgress = "آماده‌سازی دریافت…"
-                    freeKeepOnCancel = false
-                    freeCanceling = false
-                    freeBusy = true
-                    freeJob = scope.launch {
-                        try {
-                            FreeConfigBatch.run(
-                                onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
-                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
-                                from = withContext(Dispatchers.IO) { FreeConfigBatch.listSourcesNow() },
-                            )
-                            val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
-                            freeProgress = "پایان دریافت؛ " + saved + " کانفیگ جدید به کتابخانه اضافه شد."
-                            status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
-                            freeStaged.clear()
-                        } catch (cancelled: CancellationException) {
-                            val keep = freeKeepOnCancel
-                            val saved = if (keep) withContext(NonCancellable) { FreeConfigBatch.saveToLibrary(freeStaged.toList()) } else 0
-                            if (!keep) freeStaged.clear()
-                            freeProgress = if (keep) "متوقف شد؛ " + saved + " کانفیگ سالمِ این نوبت اضافه شد." else "این نوبت لغو شد؛ کانفیگ‌های موقت حذف شدند."
-                            if (keep && saved > 0) status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
-                        } catch (e: Exception) {
-                            freeProgress = "خطا در دریافت: " + (e.message ?: "خطای نامشخص")
-                            freeStaged.clear()
-                        } finally {
-                            freeBusy = false
-                            freeJob = null
-                            freeKeepOnCancel = false
-                            freeCanceling = false
+                Text("۱) اسکن کانفیگ‌های رایگان", style = MaterialTheme.typography.titleMedium)
+                Text("از فهرست منابع عمومی کانفیگ می‌گیرد، موارد تکراری را حذف می‌کند و هر مورد را با اجرای واقعی هسته و درخواست HTTPS آزمایش می‌کند.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !freeBusy, onClick = {
+                        freeStaged.clear()
+                        freeProgress = "آماده‌سازی دریافت…"
+                        freeKeepOnCancel = false
+                        freeCanceling = false
+                        freeBusy = true
+                        freeJob = scope.launch {
+                            try {
+                                FreeConfigBatch.run(
+                                    onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
+                                    onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
+                                    from = withContext(Dispatchers.IO) { FreeConfigBatch.listSourcesNow() },
+                                )
+                                val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
+                                freeProgress = "پایان آزمایش؛ " + saved + " کانفیگ جدید ذخیره شد."
+                                status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                                freeStaged.clear()
+                            } catch (cancelled: CancellationException) {
+                                val keep = freeKeepOnCancel
+                                val saved = if (keep) withContext(NonCancellable) { FreeConfigBatch.saveToLibrary(freeStaged.toList()) } else 0
+                                if (!keep) freeStaged.clear()
+                                freeProgress = if (keep) "متوقف شد؛ " + saved + " کانفیگ پاسخ‌گو ذخیره شد." else "اسکن لغو شد؛ نتایج موقت حذف شدند."
+                                if (keep && saved > 0) status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                            } catch (e: Exception) {
+                                freeProgress = "خطا در اسکن: " + (e.message ?: "خطای نامشخص")
+                                freeStaged.clear()
+                            } finally {
+                                freeBusy = false
+                                freeJob = null
+                                freeKeepOnCancel = false
+                                freeCanceling = false
+                            }
+                        }
+                    }) { Text(if (freeBusy) "در حال اسکن…" else "شروع اسکن و آزمایش") }
+                    OutlinedButton(
+                        enabled = freeBusy && !freeCanceling,
+                        onClick = { freeCanceling = true; freeKeepOnCancel = false; freeProgress = "در حال لغو…"; freeJob?.cancel() }
+                    ) { Text("لغو و حذف") }
+                    Button(
+                        enabled = freeBusy && !freeCanceling,
+                        onClick = { freeCanceling = true; freeKeepOnCancel = true; freeProgress = "در حال ذخیره موارد پاسخ‌گو…"; freeJob?.cancel() }
+                    ) { Text("توقف و ذخیره (" + freeStaged.size + ")") }
+                }
+                if (freeProgress.isNotBlank() || freeBusy) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(freeProgress, style = MaterialTheme.typography.bodyMedium)
+                            if (freeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("کانفیگ‌های پاسخ‌گو در این نوبت: " + freeStaged.size, style = MaterialTheme.typography.titleSmall)
                         }
                     }
-                }) { Text(if (freeBusy) "در حال دریافت…" else "دریافت و آزمایش رایگان") }
-                Button(
-                    enabled = freeBusy && !freeCanceling,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = { freeCanceling = true; freeKeepOnCancel = false; freeProgress = "در حال لغو و حذف نوبت فعلی…"; freeJob?.cancel() }
-                ) { Text(if (freeCanceling) "در حال لغو…" else "لغو و حذف این نوبت") }
-                Button(
-                    enabled = freeBusy && !freeCanceling,
-                    colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32)),
-                    onClick = { freeCanceling = true; freeKeepOnCancel = true; freeProgress = "در حال لغو؛ کانفیگ‌های سالم فعلی در حال افزودن…"; freeJob?.cancel() }
-                ) { Text(if (freeCanceling) "در حال لغو…" else "لغو و افزودن (" + freeStaged.size + ")") }
-            }
-            if (freeProgress.isNotBlank() || freeBusy) {
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text(freeProgress.ifBlank { "در حال آماده‌سازی دریافت…" }, style = MaterialTheme.typography.bodyMedium)
-                        if (freeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("کانفیگ سالم در نوبت فعلی", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            Text(freeStaged.size.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (freeBusy) Text("نتایج موقت‌اند؛ دکمهٔ قرمز همهٔ این نوبت را دور می‌ریزد و دکمهٔ سبز فقط موارد سالم فعلی را اضافه می‌کند.", style = MaterialTheme.typography.bodySmall)
-                    }
                 }
-            }
 
-            Text("روش‌های رایگان دیگر", style = MaterialTheme.typography.titleMedium)
-            Text("کانال تلگرام شخصی: هر کانال را در یک خط در فایل ‎%USERPROFILE%\\.novax\\channels.txt بنویس. لیست عمومی از گیت‌هاب خودکار به‌روز می‌شود.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !freeBusy, onClick = {
-                    freeStaged.clear(); freeProgress = "آماده‌سازی دریافت از کانال‌های تلگرام…"
-                    freeKeepOnCancel = false; freeCanceling = false; freeBusy = true
-                    freeJob = scope.launch {
-                        try {
-                            FreeConfigBatch.run(
-                                onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
-                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
-                                from = withContext(Dispatchers.IO) { FreeConfigBatch.telegramNow() },
-                            )
-                            val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
-                            freeProgress = "پایان؛ " + saved + " کانفیگ از تلگرام اضافه شد."
-                            status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
-                            freeStaged.clear()
-                        } catch (c: CancellationException) {
-                            freeStaged.clear(); freeProgress = "لغو شد."
-                        } catch (e: Exception) { freeProgress = "خطا: " + (e.message ?: "نامشخص"); freeStaged.clear() }
-                        finally { freeBusy = false; freeJob = null }
+                Text("۲) اشتراک‌های رایگان آماده", style = MaterialTheme.typography.titleMedium)
+                Text("با افزودن، اشتراک وارد فهرست اشتراک‌ها می‌شود و همان لحظه دریافت می‌شود. به‌روزرسانی بعدی هم کانفیگ‌های قبلی و انتخاب فعلی را حفظ می‌کند.", style = MaterialTheme.typography.bodySmall)
+                subsList.forEach { (name, url) ->
+                    val existing = subscriptions.firstOrNull { it.url == url }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Button(enabled = subBusyId == null, onClick = {
+                            val (next, sub) = DesktopSubscriptionStore.addSubscription(subscriptions, name, url)
+                            subscriptions = next
+                            chooseSubscription(sub.id)
+                            refreshDesktopSubscription(sub)
+                        }) { Text(if (existing == null) "افزودن و دریافت" else "به‌روزرسانی") }
                     }
-                }) { Text("کانال‌های تلگرام") }
-                var warpBusy by remember { mutableStateOf(false) }
-                Button(enabled = !warpBusy && !running, onClick = {
-                    warpBusy = true; freeProgress = "در حال ساخت اکانت WARP…"
-                    scope.launch {
-                        val r = withContext(Dispatchers.IO) { runCatching { Warp.generate(warpCustom.trim().let { c -> if (c.isEmpty()) warpEndpoints.getOrElse(warpIdx) { warpEndpoints.first() } else if (c.contains(":")) c else "$c:2408" }) } }
-                        r.onSuccess { conf ->
-                            val f = File(System.getProperty("user.home"), ".novax/warp.conf")
-                            f.parentFile.mkdirs(); f.writeText(conf)
-                            openConfig(f); freeProgress = "WARP ساخته شد: " + f.absolutePath + " — به تب اصلی برو و شروع را بزن."
-                        }.onFailure { freeProgress = "ساخت WARP ناموفق: " + (it.message ?: "خطا") }
-                        warpBusy = false
-                    }
-                }) { Text(if (warpBusy) "در حال ساخت…" else "ساخت Cloudflare WARP") }
-            }
-            OutlinedTextField(warpCustom, { warpCustom = it }, label = { Text("آی‌پی دلخواه WARP (مثلاً آی‌پی تمیز کلودفلر؛ خالی = لیست زیر)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("آی‌پی/پورت WARP (از free-sources.json هم به‌روز می‌شود)", style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                warpEndpoints.forEachIndexed { i, ep -> FilterChip(warpIdx == i, { warpIdx = i }, label = { Text(ep) }) }
-            }
-            var cleanBusy by remember { mutableStateOf(false) }
-            var cleanText by remember { mutableStateOf("") }
-            var testIp by remember { mutableStateOf("") }
-            Text("آی‌پی تمیز Cloudflare", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Button(enabled = !cleanBusy, onClick = {
-                    cleanBusy = true; cleanText = "در حال اسکن حدود ۷۰۰ آی‌پی…"
-                    scope.launch {
-                        val r = runCatching { CleanIp.scan { d, t, g -> cleanText = "تست شد: $d از $t • باز: $g" } }
-                        cleanText = r.fold({ list ->
-                            if (list.isEmpty()) "آی‌پی بازی پیدا نشد."
-                            else list.joinToString("\n") { x -> x.ip + "  " + x.pingMs + "ms" + (if (x.verified) "  ✓" else "") }
-                        }, { "خطا: " + (it.message ?: "") })
-                        cleanBusy = false
-                    }
-                }) { Text(if (cleanBusy) "در حال اسکن…" else "اسکن آی‌پی تمیز") }
-                OutlinedTextField(testIp, { testIp = it }, label = { Text("تست یک آی‌پی") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        val x = CleanIp.test(testIp.trim())
-                        cleanText = if (x.pingMs < 0) x.ip + ": بسته" else x.ip + ": " + x.pingMs + "ms" + (if (x.verified) " ✓ " + x.colo else "")
-                    }
-                }) { Text("تست پینگ") }
-            }
-            if (cleanText.isNotEmpty()) Text(cleanText, style = MaterialTheme.typography.bodySmall)
-            Text("اشتراک‌های رایگان آماده (کپی لینک؛ در Mihomo/کلاینت‌های دیگر یا برنامهٔ اندروید استفاده کن)", style = MaterialTheme.typography.bodySmall)
-            subsList.forEach { (name, url) ->
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(name, Modifier.weight(1f))
-                    OutlinedButton(onClick = {
-                        java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null)
-                        freeProgress = "لینک «" + name + "» کپی شد."
-                    }) { Text("کپی لینک") }
                 }
-            }
             }
             if (tab == 0) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -793,7 +793,7 @@ private fun validate(file: File, engine: Engine) {
     }
 }
 
-private class CoreRunner {
+internal class CoreRunner {
     private var process: Process? = null
     private val home = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
     private val proxyBackup = File(home, "windows-proxy-backup.txt")
@@ -988,13 +988,13 @@ private class CoreRunner {
 }
 
 
-private data class DesktopSubscription(val id: String, val name: String, val url: String)
-private data class DesktopNode(
+internal data class DesktopSubscription(val id: String, val name: String, val url: String)
+internal data class DesktopNode(
     val id: String, val name: String, val raw: String, val kind: String,
     val host: String, val port: Int,
 )
 
-private object DesktopSubscriptionStore {
+internal object DesktopSubscriptionStore {
     private val home get() = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
     private val subscriptionsFile get() = File(home, "subscriptions.txt")
     private fun nodeFile(id: String) = File(File(home, "subscriptions"), "$id.txt")
@@ -1063,34 +1063,51 @@ private object DesktopSubscriptionStore {
     }
 
     fun refresh(sub: DesktopSubscription): List<DesktopNode> {
-        val c = java.net.URL(sub.url).openConnection() as java.net.HttpURLConnection
-        c.connectTimeout = 5_000
-        c.readTimeout = 8_000
-        c.setRequestProperty("User-Agent", "NovaX/1.0")
-        val bytes = c.inputStream.use { input ->
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16_384)
-            var total = 0
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                total += n
-                require(total <= 5_000_000) { "اشتراک بیش از حد بزرگ است" }
-                out.write(buffer, 0, n)
+        val connection = java.net.URL(sub.url).openConnection() as java.net.HttpURLConnection
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("User-Agent", "NovaX/1.0")
+        val bytes = try {
+            require(connection.responseCode in 200..299) { "سرور اشتراک پاسخ معتبر نداد: " + connection.responseCode }
+            connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16_384)
+                var total = 0
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    require(total <= 8_000_000) { "اشتراک بیش از حد بزرگ است" }
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
             }
-            out.toByteArray()
-        }
+        } finally { connection.disconnect() }
         var body = bytes.toString(Charsets.UTF_8).trim().removePrefix("\uFEFF")
         if (!body.contains("://")) {
-            body = runCatching { String(Base64.getMimeDecoder().decode(body.filterNot(Char::isWhitespace)), Charsets.UTF_8).trim() }.getOrDefault(body)
+            val compact = body.filterNot(Char::isWhitespace)
+            body = runCatching { String(Base64.getMimeDecoder().decode(compact), Charsets.UTF_8).trim() }
+                .recoverCatching { String(Base64.getUrlDecoder().decode(compact), Charsets.UTF_8).trim() }
+                .getOrDefault(body)
         }
-        val nodes = parseNodes(body)
-        require(nodes.isNotEmpty()) { "هیچ کانفیگ قابل پشتیبانی در اشتراک پیدا نشد" }
+        val parsed = parseNodes(body).distinctBy { it.raw }
+        require(parsed.isNotEmpty()) { "هیچ کانفیگ قابل پشتیبانی در اشتراک پیدا نشد" }
+        val previous = loadNodes(sub.id).associateBy { it.raw }
+        val nodes = parsed.map { fresh -> previous[fresh.raw]?.let { fresh.copy(id = it.id) } ?: fresh }
         saveNodes(sub.id, nodes)
         return nodes
     }
 
     private fun parseNodes(body: String): List<DesktopNode> {
+        val yamlRoot = runCatching { org.yaml.snakeyaml.Yaml().load<Any>(body) as? Map<*, *> }.getOrNull()
+        val isMihomoProfile = yamlRoot != null && (
+            (yamlRoot["proxies"] as? List<*>)?.isNotEmpty() == true ||
+            (yamlRoot["proxy-providers"] as? Map<*, *>)?.isNotEmpty() == true ||
+            (yamlRoot["proxy-groups"] as? List<*>)?.isNotEmpty() == true
+        )
+        if (isMihomoProfile) {
+            return listOf(DesktopNode(java.util.UUID.randomUUID().toString(), "پروفایل کامل Mihomo", body, "yaml", "Mihomo", 0))
+        }
         val links = Regex("(?i)(?:vless|vmess|trojan|ss)://[^\\s<>\\\"']+").findAll(body)
             .map { it.value.trim().trimEnd(',', ';') }.distinct().toList()
         if (links.isNotEmpty()) return links.mapNotNull { parseShare(it) }
@@ -1147,6 +1164,11 @@ private object DesktopSubscriptionStore {
         require(host.isNotBlank() && port in 1..65535)
         DesktopNode(java.util.UUID.randomUUID().toString(), name.ifBlank { "$host:$port" }, link, "share", host, port)
     }.getOrNull()
+
+    fun materializeShare(link: String, localPort: Int): File {
+        val node = parseShare(link) ?: error("کانفیگ اشتراک قابل تبدیل نیست")
+        return materialize(node, localPort)
+    }
 
     fun materialize(node: DesktopNode, localPort: Int): File {
         val ext = when (node.kind) { "yaml" -> "yaml"; "conf" -> "conf"; "json" -> "json"; else -> "json" }
