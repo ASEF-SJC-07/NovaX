@@ -29,6 +29,8 @@ internal object FreeConfigBatch {
         "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
         "ایران • IranianConfigCollectors" to "https://raw.githubusercontent.com/IranianConfigCollectors/ConfigCollectors/main/configs/all.txt",
         "جهانی • MatinGhanbari" to "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt",
+        "جهانی • mahdibland" to "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt",
+        "جهانی • ALIILAPRO" to "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/sub.txt",
         "جهانی • barry-far" to "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
         "تأییدشده • 0xRadikal" to "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs.txt",
     )
@@ -67,7 +69,10 @@ internal object FreeConfigBatch {
         (listOf("162.159.192.1:2408", "162.159.195.1:2408", "188.114.97.1:2408", "162.159.192.1:500", "188.114.97.1:4500") +
             (remoteJson()["warp_endpoints"] as? List<*>).orEmpty().map { it.toString() }).distinct()
 
+    @Volatile var tgProxy: String = ""
+
     fun telegramNow(): List<String> {
+        tgProxy = (remoteJson()["telegram_proxy"]?.toString().orEmpty()).ifBlank { runCatching { File(System.getProperty("user.home"), ".novax/telegram-proxy.txt").readText().trim() }.getOrDefault("") }
         val names = mutableListOf<String>()
         var wantsAll = false
         runCatching {
@@ -104,6 +109,21 @@ internal object FreeConfigBatch {
     private const val TIMEOUT_MS = 2_500
 
     private fun download(url: String): String {
+        if (!url.startsWith("https://t.me/s/")) return downloadOnce(url)
+        val path = url.removePrefix("https://t.me/")
+        val proxy = tgProxy.trim().trimEnd('/')
+        if (proxy.startsWith("http")) runCatching {
+            val b = downloadOnce(proxy + "/?c=" + path.removePrefix("s/"))
+            if (b.contains("tgme_widget")) return b
+        }
+        var last: Exception? = null
+        for (h in listOf("t.me", "telegram.me", "telegram.dog", "tx.me")) {
+            try { val b = downloadOnce("https://$h/$path"); if (b.contains("tgme_widget")) return b } catch (e: Exception) { last = e }
+        }
+        throw last ?: java.io.IOException("empty telegram page")
+    }
+
+    private fun downloadOnce(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 2_500
         connection.readTimeout = 2_500

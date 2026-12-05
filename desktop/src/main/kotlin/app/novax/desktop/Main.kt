@@ -120,6 +120,7 @@ private fun DesktopUi(initialFile: String?) {
             }
             if (tab == 1) {
             var warpIdx by remember { mutableStateOf(0) }
+            var warpCustom by remember { mutableStateOf("") }
             var warpEndpoints by remember { mutableStateOf(listOf("162.159.192.1:2408")) }
             var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
             LaunchedEffect(Unit) {
@@ -222,7 +223,7 @@ private fun DesktopUi(initialFile: String?) {
                 Button(enabled = !warpBusy && !running, onClick = {
                     warpBusy = true; freeProgress = "در حال ساخت اکانت WARP…"
                     scope.launch {
-                        val r = withContext(Dispatchers.IO) { runCatching { Warp.generate(warpEndpoints.getOrElse(warpIdx) { warpEndpoints.first() }) } }
+                        val r = withContext(Dispatchers.IO) { runCatching { Warp.generate(warpCustom.trim().let { c -> if (c.isEmpty()) warpEndpoints.getOrElse(warpIdx) { warpEndpoints.first() } else if (c.contains(":")) c else "$c:2408" }) } }
                         r.onSuccess { conf ->
                             val f = File(System.getProperty("user.home"), ".novax/warp.conf")
                             f.parentFile.mkdirs(); f.writeText(conf)
@@ -232,10 +233,36 @@ private fun DesktopUi(initialFile: String?) {
                     }
                 }) { Text(if (warpBusy) "در حال ساخت…" else "ساخت Cloudflare WARP") }
             }
+            OutlinedTextField(warpCustom, { warpCustom = it }, label = { Text("آی‌پی دلخواه WARP (مثلاً آی‌پی تمیز کلودفلر؛ خالی = لیست زیر)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("آی‌پی/پورت WARP (از free-sources.json هم به‌روز می‌شود)", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 warpEndpoints.forEachIndexed { i, ep -> FilterChip(warpIdx == i, { warpIdx = i }, label = { Text(ep) }) }
             }
+            var cleanBusy by remember { mutableStateOf(false) }
+            var cleanText by remember { mutableStateOf("") }
+            var testIp by remember { mutableStateOf("") }
+            Text("آی‌پی تمیز Cloudflare", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Button(enabled = !cleanBusy, onClick = {
+                    cleanBusy = true; cleanText = "در حال اسکن حدود ۷۰۰ آی‌پی…"
+                    scope.launch {
+                        val r = runCatching { CleanIp.scan { d, t, g -> cleanText = "تست شد: $d از $t • باز: $g" } }
+                        cleanText = r.fold({ list ->
+                            if (list.isEmpty()) "آی‌پی بازی پیدا نشد."
+                            else list.joinToString("\n") { x -> x.ip + "  " + x.pingMs + "ms" + (if (x.verified) "  ✓" else "") }
+                        }, { "خطا: " + (it.message ?: "") })
+                        cleanBusy = false
+                    }
+                }) { Text(if (cleanBusy) "در حال اسکن…" else "اسکن آی‌پی تمیز") }
+                OutlinedTextField(testIp, { testIp = it }, label = { Text("تست یک آی‌پی") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val x = CleanIp.test(testIp.trim())
+                        cleanText = if (x.pingMs < 0) x.ip + ": بسته" else x.ip + ": " + x.pingMs + "ms" + (if (x.verified) " ✓ " + x.colo else "")
+                    }
+                }) { Text("تست پینگ") }
+            }
+            if (cleanText.isNotEmpty()) Text(cleanText, style = MaterialTheme.typography.bodySmall)
             Text("اشتراک‌های رایگان آماده (کپی لینک؛ در Mihomo/کلاینت‌های دیگر یا برنامهٔ اندروید استفاده کن)", style = MaterialTheme.typography.bodySmall)
             subsList.forEach { (name, url) ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -305,6 +332,12 @@ private fun DesktopUi(initialFile: String?) {
             Text("برای TUN باید برنامه را با Run as administrator اجرا کنید. در حالت TUN، ورودی tun در نسخهٔ کاری کانفیگ Mihomo یا sing-box فعال می‌شود. WireGuard با Xray اجرا می‌شود و فقط پراکسی محلی HTTP (پورت بالا) و SOCKS (پورت بعدی) می‌سازد.", style = MaterialTheme.typography.bodySmall)
             }
             if (tab == 2) {
+                var upd by remember { mutableStateOf<Update.Info?>(null) }
+                LaunchedEffect(Unit) { upd = withContext(Dispatchers.IO) { Update.latest() } }
+                Text("نسخهٔ فعلی: " + Update.currentVersion, style = MaterialTheme.typography.bodySmall)
+                upd?.let { u ->
+                    Button(onClick = { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(u.url)) } }) { Text("نسخهٔ جدید " + u.tag + " آماده است — دانلود") }
+                }
                 Text("رنگ برنامه", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     PALETTES.forEachIndexed { i, p ->

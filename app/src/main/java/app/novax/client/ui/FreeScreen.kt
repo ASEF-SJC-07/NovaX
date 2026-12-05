@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.novax.client.data.CleanIp
+import app.novax.client.data.IpResult
 import app.novax.client.data.FreeConfigs
 import app.novax.client.data.RemoteSources
 import app.novax.client.data.Store
@@ -41,6 +42,8 @@ fun FreeScreen(onOpenServers: () -> Unit) {
     var subsOpen by remember { mutableStateOf(false) }
     var warpBusy by remember { mutableStateOf(false) }
     var warpEp by remember { mutableIntStateOf(0) }
+    val st by Store.settings.collectAsStateWithLifecycle()
+    var warpIp by remember(st.cleanIp) { mutableStateOf(st.cleanIp) }
     var channels by remember { mutableStateOf(RemoteSources.telegramChannels(ctx)) }
     var local by remember { mutableStateOf(RemoteSources.localChannels(ctx)) }
     var newChannel by remember { mutableStateOf("") }
@@ -73,6 +76,9 @@ fun FreeScreen(onOpenServers: () -> Unit) {
                 if (RemoteSources.hasRemote) "لیست از فایل telegram-channels.txt در گیت‌هاب هم به‌روز می‌شود؛ بدون آپدیت برنامه برای همه اعمال می‌شود. اگر آن فایل خالی باشد یا خطی به اسم All test داشته باشد، کانال‌های پیش‌فرض هم استفاده می‌شوند."
                 else "لیست آنلاین فقط در نسخه‌های ساخته‌شده توسط GitHub Actions فعال است.",
                 color = TextLo, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            var tgProxy by remember { mutableStateOf(RemoteSources.telegramProxy(ctx)) }
+            NovaField(tgProxy, { tgProxy = it; RemoteSources.setTelegramProxy(ctx, it) }, "آدرس Worker تلگرام (اختیاری)", hint = "https://novax-tg.xxx.workers.dev؛ برای عبور از فیلتر t.me")
             Spacer(Modifier.height(8.dp))
             NovaField(newChannel, { newChannel = it }, "افزودن کانال", hint = "@name یا لینک t.me/name را بچسبان")
             Spacer(Modifier.height(8.dp))
@@ -140,6 +146,8 @@ fun FreeScreen(onOpenServers: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             ChipRow(listOf("خودکار (بهترین)") + warpEndpoints.map { it.substringBefore(":") + ":" + it.substringAfter(":") }, warpEp) { warpEp = it }
+            Spacer(Modifier.height(8.dp))
+            NovaField(warpIp, { warpIp = it }, "آی‌پی دلخواه (اختیاری)", hint = "مثلاً آی‌پی تمیز کلودفلر؛ پورت نزنی همهٔ پورت‌ها تست می‌شود")
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (warpBusy) CircularProgressIndicator(Modifier.size(22.dp), color = Cyan, strokeWidth = 2.dp)
@@ -147,7 +155,14 @@ fun FreeScreen(onOpenServers: () -> Unit) {
                     scope.launch {
                         warpBusy = true
                         try {
-                            val (n, ep) = Store.addWarp(if (warpEp == 0) warpEndpoints else listOf(warpEndpoints[warpEp - 1]))
+                            val custom = warpIp.trim()
+                            val eps = when {
+                                custom.isNotEmpty() && custom.contains(":") -> listOf(custom)
+                                custom.isNotEmpty() -> listOf(2408, 500, 4500, 854, 1701, 3138, 8854).map { "$custom:$it" }
+                                warpEp == 0 -> warpEndpoints
+                                else -> listOf(warpEndpoints[warpEp - 1])
+                            }
+                            val (n, ep) = Store.addWarp(eps)
                             toast(if (n > 0) "WARP اضافه شد ($ep)؛ در سرورها انتخابش کن" else "قبلاً اضافه شده")
                             if (n > 0) onOpenServers()
                         } catch (e: Exception) { toast("ساخت WARP ناموفق بود: ${e.message ?: "خطا"}") }
@@ -158,6 +173,24 @@ fun FreeScreen(onOpenServers: () -> Unit) {
         }
         FreeMethod(Icons.Rounded.Public, "۵) اسکنر آی‌پی تمیز Cloudflare", "آی‌پی‌های کلودفلر را از شبکهٔ خودت تست می‌کند و بهترین را به‌عنوان «آی‌پی تمیز» در تنظیمات می‌گذارد. فقط برای کانفیگ‌های پشت Cloudflare اثر دارد.", "شروع اسکن آی‌پی") {
             cleanDialog = true
+        }
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBadge(Icons.Rounded.Dns)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("۶) DNS ضدتحریم", color = TextHi, fontWeight = FontWeight.SemiBold)
+                    Text("رایگان؛ سایت‌های تحریمی (گیت‌هاب، گوگل‌پلی و...) را بدون VPN هم باز می‌کند. با یک لمس اعمال می‌شود.", color = TextLo, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("شکن" to "178.22.122.100", "۴۰۳" to "10.202.10.202", "الکترو" to "78.157.42.100", "رادار" to "10.202.10.10", "بگذر" to "185.55.226.26").forEach { (n, ip) ->
+                    NovaChip(if (st.domesticDns == ip) "$n ✓" else n, st.domesticDns == ip) {
+                        Store.updateSettings { it.copy(domesticDns = ip) }; toast("DNS روی $n تنظیم شد")
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -201,7 +234,7 @@ private fun FreeScanDialog(title: String, sources: List<String>, onOpenServers: 
     fun finish(add: Boolean) {
         job?.cancel(); job = null; running = false
         val n = if (add) Store.addFreeBatch() else { Store.discardFreeBatch(); 0 }
-        toast(if (add) (if (n > 0) "$n کانفیگ سالم اضافه شد" else "کانفیگ سالمی پیدا نشد") else "این نوبت لغو شد")
+        toast(if (add) (if (n > 0) "$n کانفیگ سالم اضافه شد" else "کانفیگ سالمی پیدا نشد (${Store.freeStatus.value})") else "این نوبت لغو شد")
         onClose()
         if (n > 0) onOpenServers()
     }
@@ -211,7 +244,7 @@ private fun FreeScanDialog(title: String, sources: List<String>, onOpenServers: 
         title = { Text(title, color = TextHi) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("NovaX این کانفیگ‌ها را تأیید نمی‌کند؛ برای کارهای حساس استفاده نکن.", color = Amber, fontSize = 13.sp)
+                Text("این کانفیگ‌ها توسط ما رد یا تأیید نمی‌شوند.", color = Amber, fontSize = 13.sp)
                 if (running) {
                     Text(status.ifBlank { "در حال آماده‌سازی…" }, color = TextHi, fontSize = 13.sp)
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Color.White.copy(alpha = 0.10f))
@@ -250,33 +283,54 @@ private fun CleanIpDialog(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Pair<String, Long>>?>(null) }
+    var results by remember { mutableStateOf<List<IpResult>?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var testIp by remember { mutableStateOf("") }
+    var testBusy by remember { mutableStateOf(false) }
+    var testMsg by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { if (!running) onClose() },
         containerColor = DialogBg,
-        title = { Text("اسکنر آی‌پی تمیز", color = TextHi) },
+        title = { Text("آی‌پی تمیز Cloudflare", color = TextHi) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NovaField(testIp, { testIp = it }, "تست یک آی‌پی", hint = "مثلاً 104.16.1.1")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NovaChip(if (testBusy) "در حال تست…" else "تست پینگ", true) {
+                        if (testBusy || testIp.isBlank()) return@NovaChip
+                        scope.launch {
+                            testBusy = true
+                            val r = CleanIp.test(testIp.trim())
+                            testMsg = if (r.pingMs < 0) "${r.ip}: بسته/بدون پاسخ" else "${r.ip}: ${r.pingMs}ms " + (if (r.verified) "✓ کلودفلر (${r.colo})" else "(کلودفلر تأیید نشد)")
+                            testBusy = false
+                        }
+                    }
+                    NovaChip("اعمال", false) { if (testIp.isNotBlank()) { Store.updateSettings { it.copy(cleanIp = testIp.trim()) }; Toast.makeText(ctx, "آی‌پی تمیز: ${testIp.trim()}", Toast.LENGTH_SHORT).show() } }
+                }
+                if (testMsg.isNotEmpty()) Text(testMsg, color = Cyan, fontSize = 13.sp)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
                 if (running) {
                     Text(progress.ifBlank { "در حال شروع…" }, color = TextHi, fontSize = 13.sp)
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Color.White.copy(alpha = 0.10f))
                 }
                 val r = results
                 if (r != null) {
-                    if (r.isEmpty()) Text("آی‌پی سالمی پیدا نشد؛ دوباره امتحان کن.", color = Amber, fontSize = 13.sp)
+                    if (r.isEmpty()) Text("آی‌پی بازی پیدا نشد؛ شبکه را عوض کن یا دوباره اسکن کن.", color = Amber, fontSize = 13.sp)
                     else {
-                        Text("یکی را برای اعمال در «آی‌پی تمیز» لمس کن:", color = TextLo, fontSize = 12.sp)
-                        r.forEach { (ip, ms) ->
+                        Text("یکی را برای اعمال لمس کن (در WARP هم همین آی‌پی پر می‌شود):", color = TextLo, fontSize = 12.sp)
+                        r.forEach { x ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f))
-                                .clickable { Store.updateSettings { it.copy(cleanIp = ip) }; Toast.makeText(ctx, "آی‌پی تمیز: $ip", Toast.LENGTH_SHORT).show(); onClose() }
+                                .clickable { Store.updateSettings { it.copy(cleanIp = x.ip) }; Toast.makeText(ctx, "آی‌پی تمیز: ${x.ip}", Toast.LENGTH_SHORT).show(); onClose() }
                                 .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(ip, color = TextHi, modifier = Modifier.weight(1f))
-                                PingChip(ms)
+                                Column(Modifier.weight(1f)) {
+                                    Text(x.ip, color = TextHi)
+                                    Text(if (x.verified) "✓ کلودفلر تأییدشده" else "TCP باز", color = if (x.verified) Mint else TextLo, fontSize = 11.sp)
+                                }
+                                PingChip(x.pingMs)
                             }
                         }
                     }
-                } else if (!running) Text("حدود ۱۶۰ آی‌پی کلودفلر تست می‌شود (چند ثانیه).", color = TextLo, fontSize = 13.sp)
+                } else if (!running) Text("حدود ۷۰۰ آی‌پی از همهٔ رنج‌های رسمی کلودفلر روی شبکهٔ خودت تست می‌شود.", color = TextLo, fontSize = 13.sp)
             }
         },
         confirmButton = {
@@ -284,11 +338,11 @@ private fun CleanIpDialog(onClose: () -> Unit) {
             else TextButton(onClick = {
                 running = true; results = null
                 job = scope.launch {
-                    try { results = CleanIp.scan { d, t -> progress = "تست شد: $d از $t" } }
+                    try { results = CleanIp.scan { d, t, g -> progress = "تست شد: $d از $t • باز: $g" } }
                     catch (_: CancellationException) { }
                     running = false
                 }
-            }) { Text(if (results == null) "شروع" else "اسکن دوباره", color = Cyan) }
+            }) { Text(if (results == null) "شروع اسکن" else "اسکن دوباره", color = Cyan) }
         },
         dismissButton = { if (!running) TextButton(onClick = onClose) { Text("بستن", color = TextLo) } },
     )
