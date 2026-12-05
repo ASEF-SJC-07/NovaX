@@ -175,7 +175,6 @@ object Store {
 
     /** Discover into a temporary batch. Nothing is written to the user's server list yet. */
     suspend fun discoverFree(sources: List<String> = emptyList()): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
-        FreeConfigs.telegramProxy = RemoteSources.telegramProxy(appCtx)
         freeFound.value = emptyList()
         try {
             FreeConfigs.fetchAndTest(
