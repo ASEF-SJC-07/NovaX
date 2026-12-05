@@ -45,7 +45,7 @@ object SingBoxBridge {
         major > 1 || minor >= 12
     } catch (_: Throwable) { true }
 
-    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, modern: Boolean, dnsEnabled: Boolean): String {
+    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, modern: Boolean, dnsEnabled: Boolean = true): String {
         val root = JSONObject(raw)
         // Our own local inbound replaces whatever the file had (TUN, mixed, ...).
         root.put("inbounds", JSONArray().put(JSONObject()
