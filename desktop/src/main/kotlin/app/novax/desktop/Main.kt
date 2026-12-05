@@ -1184,7 +1184,7 @@ private object DesktopIpLookup {
     suspend fun lookup(): String = coroutineScope {
         val channel = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
         val jobs = urls.map { url ->
-            kotlinx.coroutines.launch(Dispatchers.IO) {
+            launch(Dispatchers.IO) {
                 runCatching {
                     val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                     c.connectTimeout = 2_000
