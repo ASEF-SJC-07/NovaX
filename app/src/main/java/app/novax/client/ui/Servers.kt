@@ -131,7 +131,7 @@ fun ServersScreen() {
         if (text.isNullOrBlank()) { toast(ctx.getString(R.string.clipboard_empty)); return }
         val t = text.trim()
         if (t.startsWith("http", true) && !t.contains('\n') && !t.contains(' ')) {
-            refresh(Store.addSub("", t))
+            val added = Store.addSub("", t); Store.selectSubscription(added.id); section = 1; refresh(added)
         } else toastImport(Store.importText(t))
     }
 
@@ -347,6 +347,8 @@ fun ServersScreen() {
                 TextButton(onClick = {
                     if (url.isNotBlank()) {
                         val s = Store.addSub(name, url)
+                        Store.selectSubscription(s.id)
+                        section = 1
                         refresh(s)
                         subDialog = false
                     }
