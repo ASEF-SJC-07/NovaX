@@ -74,7 +74,10 @@ private fun localProxyFor(engine: Engine, file: File, fallbackPort: Int): java.n
         Engine.XRAY -> {
             val root = loadJsonMap(file.readText())
             val inbound = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-                .firstOrNull { it["protocol"]?.toString()?.lowercase() in setOf("http", "socks") }
+                .firstOrNull {
+                    it["protocol"]?.toString()?.lowercase() in setOf("http", "socks") &&
+                        (it["listen"] == null || it["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
+                }
             if (inbound == null) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort)) else {
                 val type = if (inbound["protocol"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
                 proxy(type, inbound["port"])
@@ -83,7 +86,10 @@ private fun localProxyFor(engine: Engine, file: File, fallbackPort: Int): java.n
         Engine.SINGBOX -> {
             val root = loadJsonMap(file.readText())
             val inbounds = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-            val inbound = inbounds.firstOrNull { it["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") }
+            val inbound = inbounds.firstOrNull {
+                it["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") &&
+                    (it["listen"] == null || it["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
+            }
             if (inbound == null) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
             else {
                 val type = if (inbound["type"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
