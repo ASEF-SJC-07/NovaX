@@ -901,7 +901,7 @@ private data class DesktopNode(
 private object DesktopSubscriptionStore {
     private val home get() = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
     private val subscriptionsFile get() = File(home, "subscriptions.txt")
-    private fun nodeFile(id: String) = File(home, "subscriptions", "$id.txt")
+    private fun nodeFile(id: String) = File(File(home, "subscriptions"), "$id.txt")
     private val encoder get() = Base64.getUrlEncoder().withoutPadding()
     private val decoder get() = Base64.getUrlDecoder()
     private fun enc(value: String) = encoder.encodeToString(value.toByteArray(Charsets.UTF_8))
@@ -953,7 +953,7 @@ private object DesktopSubscriptionStore {
     }
 
     fun loadNodes(id: String): List<DesktopNode> = runCatching {
-        nodeFile(id).readLines().mapNotNull { line ->
+        nodeFile(id).readLines().mapNotNull { line: String ->
             val p = line.split('\t')
             if (p.size != 6) null else DesktopNode(dec(p[0]), dec(p[1]), dec(p[2]), dec(p[3]), dec(p[4]), p[5].toIntOrNull() ?: 0)
         }
