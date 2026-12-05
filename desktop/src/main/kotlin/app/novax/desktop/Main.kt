@@ -120,6 +120,7 @@ private fun DesktopUi(initialFile: String?) {
             }
             if (tab == 1) {
             var warpIdx by remember { mutableStateOf(0) }
+            var warpCustom by remember { mutableStateOf("") }
             var warpEndpoints by remember { mutableStateOf(listOf("162.159.192.1:2408")) }
             var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
             LaunchedEffect(Unit) {
@@ -232,7 +233,6 @@ private fun DesktopUi(initialFile: String?) {
                     }
                 }) { Text(if (warpBusy) "در حال ساخت…" else "ساخت Cloudflare WARP") }
             }
-            var warpCustom by remember { mutableStateOf("") }
             OutlinedTextField(warpCustom, { warpCustom = it }, label = { Text("آی‌پی دلخواه WARP (مثلاً آی‌پی تمیز کلودفلر؛ خالی = لیست زیر)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("آی‌پی/پورت WARP (از free-sources.json هم به‌روز می‌شود)", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
