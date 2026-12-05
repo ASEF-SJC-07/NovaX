@@ -86,17 +86,9 @@ object FreeConfigs {
         "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt",
     )
 
-    /** Public Telegram channels read through the t.me web preview (no Telegram app or login needed). */
-    val TELEGRAM_CHANNELS = listOf(
-        "v2ray_configs_pool", "VmessProtocol", "mypremium98", "ConfigsHub", "DailyV2RY",
-        "Free_Nettm", "v2rayngvpn", "FreakConfig", "PrivateVPNs", "V2Ray_Alpha",
-        "Outline_Vpn", "iSegaro", "proxy_mtm", "vpn_ioss", "AzadNet_Config",
-    )
-    val TELEGRAM_SOURCES: List<String> get() = TELEGRAM_CHANNELS.map { "https://t.me/s/$it" }
-
     /** One-tap free subscriptions (added to the Subscriptions section and refreshed like any other). */
     val FREE_SUBS = listOf(
-        "ترکیبی ایران (Telegram Collector)" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
+        "ترکیبی ایران • منبع عمومی" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
         "جهانی • mahdibland" to "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt",
         "جهانی • ALIILAPRO" to "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/sub.txt",
@@ -119,45 +111,7 @@ object FreeConfigs {
     private const val MAX_LATENCY_MS = 3_500L
     private const val TCP_TIMEOUT_MS = 2_000
 
-    /** t.me is often filtered; try its mirror domains before giving up. */
-    private fun download(url: String): String {
-        if (!url.startsWith("https://t.me/s/")) return downloadOnce(url)
-        val path = url.removePrefix("https://t.me/")
-        val proxy = telegramProxy.trim().trimEnd('/')
-        if (proxy.startsWith("http")) {
-            val name = path.removePrefix("s/")
-            runCatching {
-                var b = downloadOnce("$proxy/?c=$name")
-                if (b.contains("tgme_widget")) {
-                    var all = b
-                    repeat(3) {
-                        val oldest = Regex("data-post=\"[^/\"]+/(\\d+)\"").findAll(b).map { it.groupValues[1].toLong() }.minOrNull() ?: return@repeat
-                        b = runCatching { downloadOnce("$proxy/?c=$name&before=$oldest") }.getOrDefault("")
-                        all += b
-                    }
-                    return all
-                }
-            }
-        }
-        var last: Exception? = null
-        for (h in listOf("t.me", "telegram.me", "telegram.dog", "tx.me")) {
-            try {
-                var b = downloadOnce("https://$h/$path")
-                if (!b.contains("tgme_widget")) continue
-                // older posts: ?before=<oldest id>, up to 3 extra pages
-                var all = b
-                repeat(3) {
-                    val oldest = Regex("data-post=\"[^/\"]+/(\\d+)\"").findAll(b).map { it.groupValues[1].toLong() }.minOrNull() ?: return@repeat
-                    b = runCatching { downloadOnce("https://$h/$path?before=$oldest") }.getOrDefault("")
-                    all += b
-                }
-                return all
-            } catch (e: Exception) { last = e }
-        }
-        throw last ?: java.io.IOException("empty telegram page")
-    }
-
-    @Volatile var telegramProxy: String = ""
+    private fun download(url: String): String = downloadOnce(url)
 
     private fun downloadOnce(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
