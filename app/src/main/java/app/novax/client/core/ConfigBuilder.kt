@@ -128,7 +128,6 @@ object ConfigBuilder {
             .put("outbounds", outbounds)
             .put("routing", routing)
 
-        if (s.dnsEnabled) root.put("dns", dns)
 
         if (useBalancer) {
             root.put("observatory", JSONObject()
