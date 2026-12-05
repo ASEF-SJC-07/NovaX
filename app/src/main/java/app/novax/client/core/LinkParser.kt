@@ -56,7 +56,8 @@ object LinkParser {
         val hasProviders = !(root["proxy-providers"] as? Map<*, *>).isNullOrEmpty()
         val nodes = parseClashYaml(text)
         if (nodes.isEmpty()) return listOf(full)
-        if (nodes.size >= total && !hasProviders) return nodes
+        // Keep the original Mihomo document even when every node can be flattened.
+        // Flattening can silently drop protocol options, DNS, rules, providers and proxy groups.
         return nodes + full.copy(name = "Clash / Mihomo · کامل")
     }
 
