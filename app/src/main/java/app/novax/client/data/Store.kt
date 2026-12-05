@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -29,6 +30,7 @@ object Store {
     val freeStatus = MutableStateFlow("")
     val freeFound = MutableStateFlow<List<Pair<Profile, Long>>>(emptyList())
     val expandedSubs = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val selectedSubId = MutableStateFlow<String?>(null)
     val selectedId = MutableStateFlow<String?>(null)
     val settings = MutableStateFlow(AppSettings())
     val pings = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -84,6 +86,8 @@ object Store {
         profiles.value = loadProfiles()
         subs.value = loadSubs()
         expandedSubs.value = loadExpandedSubs()
+        selectedSubId.value = sp.getString("selected_subscription", null)?.takeIf { id -> id == "__local__" || subs.value.any { it.id == id } }
+            ?: subs.value.firstOrNull()?.id ?: "__local__"
         selectedId.value = sp.getString("selected", null)
         migrateFragmentDefault()
         settings.value = loadSettings()
@@ -130,6 +134,24 @@ object Store {
         subs.value = subs.value + s
         saveSubs()
         return s
+    }
+
+    fun selectSubscription(id: String) {
+        selectedSubId.value = id
+        sp.edit().putString("selected_subscription", id).apply()
+    }
+
+    fun moveSubscription(id: String, direction: Int) {
+        if (direction == 0) return
+        val list = subs.value.toMutableList()
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val to = (from + direction.coerceIn(-1, 1)).coerceIn(0, list.lastIndex)
+        if (from == to) return
+        val item = list.removeAt(from)
+        list.add(to, item)
+        subs.value = list
+        saveSubs()
     }
 
     fun setSubscriptionExpanded(id: String, expanded: Boolean) {
@@ -268,15 +290,8 @@ object Store {
         return c.inputStream.bufferedReader().use { it.readText() }
     }
 
-    /** Big groups (> 50 servers) are tested 10 at a time so the phone and the list stay responsive. */
-    suspend fun pingProfiles(ids: Collection<String>? = null) {
-        val targets = if (ids == null) profiles.value else profiles.value.filter { it.id in ids }
-        if (targets.size <= 50) return pingBatch(ids)
-        val all = targets.map { it.id }
-        pings.update { it - all.toSet() }
-        pingQuality.update { it - all.toSet() }
-        for (chunk in all.chunked(10)) pingBatch(chunk)
-    }
+    /** Test the requested set concurrently with bounded parallelism. */
+    suspend fun pingProfiles(ids: Collection<String>? = null) = pingBatch(ids)
 
     private suspend fun pingBatch(ids: Collection<String>?) = coroutineScope {
         val targets = if (ids == null) profiles.value else profiles.value.filter { it.id in ids }
@@ -291,10 +306,9 @@ object Store {
         val st = settings.value
         val coreReal = runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
         val real = coreReal
-        val sem = Semaphore(if (real) 16 else 24)
-        val externalSem = Semaphore(4)
+        val sem = Semaphore(if (real) 24 else 32)
+        val externalSem = Semaphore(8)
         val pingUrl = st.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" }
-        val clean = st.cleanIp.trim()
         val dir = CoreBridge.assetsDir(appCtx)
         targets.map { p ->
             async(Dispatchers.IO) {
@@ -306,13 +320,12 @@ object Store {
                     val latency = when {
                         p.type == "clash" -> externalSem.withPermit { MihomoBridge.probe(appCtx, p.link, dir, pingUrl) }
                         p.type == "singbox" -> externalSem.withPermit { SingBoxBridge.probe(appCtx, p.link, pingUrl) }
-                        real || p.type == "wireguard" -> runCatching {
-                            CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), pingUrl)
-                        }.getOrDefault(-1L)
-                        else -> {
-                            val host = if (clean.isNotEmpty() && p.type != "json") clean else p.address
-                            tcpPing(host, p.port)
-                        }
+                        real || p.type == "wireguard" -> withTimeoutOrNull(5_000) {
+                            runCatching {
+                                CoreBridge.measureDelay(ConfigBuilder.build(p, st, dir, forTest = true), pingUrl)
+                            }.getOrDefault(-1L)
+                        } ?: -1L
+                        else -> tcpPing(p.address, p.port)
                     }
                     val successful = latency > 0
                     val quality = PingQuality(
@@ -341,7 +354,7 @@ object Store {
         if (host.isBlank() || port <= 0) return -1
         return try {
             val t0 = System.nanoTime()
-            Socket().use { it.connect(InetSocketAddress(host, port), 3000) }
+            Socket().use { it.connect(InetSocketAddress(host, port), 1400) }
             (System.nanoTime() - t0) / 1_000_000
         } catch (e: Exception) { -1 }
     }
@@ -406,7 +419,7 @@ object Store {
     private fun AppSettings.toJson() = JSONObject()
         .put("fragment", fragment).put("fragPackets", fragPackets).put("fragLength", fragLength).put("fragInterval", fragInterval)
         .put("cleanIp", cleanIp).put("sniOverride", sniOverride).put("fingerprint", fingerprint).put("allowInsecure", allowInsecure)
-        .put("mtu", mtu).put("ipv6", ipv6).put("mux", mux).put("remoteDns", remoteDns)
+        .put("mtu", mtu).put("ipv6", ipv6).put("mux", mux).put("remoteDns", remoteDns).put("dnsEnabled", dnsEnabled)
         .put("bypassLan", bypassLan).put("bypassIran", bypassIran).put("perAppMode", perAppMode)
         .put("apps", JSONArray(apps.toList()))
         .put("bridgeOn", bridgeOn).put("bridgeLink", bridgeLink).put("bridgeMode", bridgeMode).put("bridgeDns", bridgeDns)
@@ -432,6 +445,7 @@ object Store {
             ipv6 = j.optBoolean("ipv6", d.ipv6),
             mux = j.optBoolean("mux", d.mux),
             remoteDns = j.optString("remoteDns", d.remoteDns),
+            dnsEnabled = j.optBoolean("dnsEnabled", d.dnsEnabled),
             bypassLan = j.optBoolean("bypassLan", d.bypassLan),
             bypassIran = j.optBoolean("bypassIran", d.bypassIran),
             perAppMode = j.optInt("perAppMode", d.perAppMode),
