@@ -39,7 +39,6 @@ data class AppSettings(
     val ipv6: Boolean = false,
     val mux: Boolean = false,
     val remoteDns: String = "https://1.1.1.1/dns-query",
-    val dnsEnabled: Boolean = true,
     val bypassLan: Boolean = true,
     val bypassIran: Boolean = false,
     val perAppMode: Int = 0,   // 0 off, 1 only selected, 2 bypass selected

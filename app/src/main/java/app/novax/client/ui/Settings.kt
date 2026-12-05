@@ -36,14 +36,6 @@ import app.novax.client.core.CoreBridge
 import app.novax.client.data.Store
 
 private val FINGERPRINTS = listOf("chrome", "firefox", "safari", "ios", "android", "edge", "random", "randomized")
-private val DNS_PRESETS = listOf(
-    "DNS 1" to "https://1.1.1.1/dns-query",
-    "DNS 2" to "https://8.8.8.8/dns-query",
-    "DNS 3" to "https://9.9.9.9/dns-query",
-    "DNS 4" to "https://94.140.14.14/dns-query",
-    "DNS 5" to "https://free.shecan.ir/dns-query",
-    "DNS 6" to "https://dns.electrotm.org/dns-query",
-)
 private val FRAG_PRESETS = listOf(
     "Soft" to Triple("tlshello", "10-20", "10-20"),
     "Medium" to Triple("tlshello", "50-100", "10-30"),
@@ -115,12 +107,8 @@ fun SettingsScreen(onPickApps: () -> Unit) {
                     stringResource(R.string.mux_concurrency), number = true)
             }
             SwitchRow(stringResource(R.string.sniffing), stringResource(R.string.sniffing_desc), st.sniffing) { v -> upd { it.copy(sniffing = v) } }
-            SwitchRow("فعال‌سازی DNS", "در صورت خاموش‌کردن، DNS سفارشی برنامه غیرفعال می‌شود.", st.dnsEnabled) { v -> upd { it.copy(dnsEnabled = v) } }
             Text(stringResource(R.string.remote_dns), color = TextLo, fontSize = 12.sp)
-            ChipRow(DNS_PRESETS.map { it.first }, DNS_PRESETS.indexOfFirst { it.second == st.remoteDns }) { i ->
-                upd { it.copy(remoteDns = DNS_PRESETS[i].second) }
-            }
-            NovaField(st.remoteDns, { v -> upd { it.copy(remoteDns = v) } }, "DoH URL")
+            NovaField(st.remoteDns, { v -> upd { it.copy(remoteDns = v.trim()) } }, "DoH URL")
         }
 
         SectionCard(R.string.sec_routing, Icons.Rounded.AltRoute) {
@@ -150,7 +138,7 @@ fun SettingsScreen(onPickApps: () -> Unit) {
             SwitchRow(stringResource(R.string.block_ads), stringResource(R.string.block_ads_desc), st.blockAds) { v -> upd { it.copy(blockAds = v) } }
             NovaField(st.directDomains, { v -> upd { it.copy(directDomains = v) } }, stringResource(R.string.direct_domains), hint = stringResource(R.string.domains_hint))
             NovaField(st.blockDomains, { v -> upd { it.copy(blockDomains = v) } }, stringResource(R.string.block_domains), hint = stringResource(R.string.domains_hint))
-            NovaField(st.domesticDns, { v -> upd { it.copy(domesticDns = v) } }, stringResource(R.string.domestic_dns))
+            NovaField(st.domesticDns, { v -> upd { it.copy(domesticDns = v.trim()) } }, stringResource(R.string.domestic_dns))
         }
 
         SectionCard(R.string.sec_about, Icons.Rounded.Info) {

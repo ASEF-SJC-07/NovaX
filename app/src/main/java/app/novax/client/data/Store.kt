@@ -419,15 +419,15 @@ object Store {
     private fun AppSettings.toJson() = JSONObject()
         .put("fragment", fragment).put("fragPackets", fragPackets).put("fragLength", fragLength).put("fragInterval", fragInterval)
         .put("cleanIp", cleanIp).put("sniOverride", sniOverride).put("fingerprint", fingerprint).put("allowInsecure", allowInsecure)
-        .put("mtu", mtu).put("ipv6", ipv6).put("mux", mux).put("remoteDns", remoteDns).put("dnsEnabled", dnsEnabled)
+        .put("mtu", mtu).put("ipv6", ipv6).put("mux", mux).put("remoteDns", remoteDns)
         .put("bypassLan", bypassLan).put("bypassIran", bypassIran).put("perAppMode", perAppMode)
         .put("apps", JSONArray(apps.toList()))
         .put("bridgeOn", bridgeOn).put("bridgeLink", bridgeLink).put("bridgeMode", bridgeMode).put("bridgeDns", bridgeDns)
         .put("bridgeUdp", bridgeUdp).put("bridgeFallback", bridgeFallback).put("bridgeDomains", bridgeDomains)
         .put("blockQuic", blockQuic).put("blockAds", blockAds).put("sniffing", sniffing).put("muxConcurrency", muxConcurrency)
         .put("logLevel", logLevel).put("sortByPing", sortByPing).put("autoBest", autoBest).put("realPing", realPing)
-        .put("pingUrl", pingUrl).put("autoReconnect", autoReconnect).put("notifSpeed", notifSpeed)
-        .put("domesticDns", domesticDns).put("directDomains", directDomains).put("blockDomains", blockDomains).put("theme", theme).put("glow", glow)
+        .put("pingUrl", pingUrl).put("autoReconnect", autoReconnect).put("notifSpeed", notifSpeed).put("domesticDns", domesticDns)
+        .put("directDomains", directDomains).put("blockDomains", blockDomains).put("theme", theme).put("glow", glow)
 
     private fun loadSettings(): AppSettings {
         val j = try { JSONObject(sp.getString("settings", "{}")!!) } catch (e: Exception) { JSONObject() }
@@ -445,7 +445,6 @@ object Store {
             ipv6 = j.optBoolean("ipv6", d.ipv6),
             mux = j.optBoolean("mux", d.mux),
             remoteDns = j.optString("remoteDns", d.remoteDns),
-            dnsEnabled = j.optBoolean("dnsEnabled", d.dnsEnabled),
             bypassLan = j.optBoolean("bypassLan", d.bypassLan),
             bypassIran = j.optBoolean("bypassIran", d.bypassIran),
             perAppMode = j.optInt("perAppMode", d.perAppMode),

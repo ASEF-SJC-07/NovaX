@@ -45,7 +45,6 @@ object ConfigBuilder {
      * @param forTest build a config without the TUN inbound (used for real-delay tests).
      */
     fun build(p: Profile, s: AppSettings, assetsDir: File, forTest: Boolean = false): String {
-        if (p.type == "json") return buildFullXrayJson(p, s, forTest)
         val hasGeoIp = File(assetsDir, "geoip.dat").exists()
         val hasGeoSite = File(assetsDir, "geosite.dat").exists()
 
@@ -79,7 +78,7 @@ object ConfigBuilder {
         val tags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).optString("tag") }.toSet()
         if ("direct" !in tags) outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject()))
         if ("block" !in tags) outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole").put("settings", JSONObject()))
-        if (s.dnsEnabled && "dns-out" !in tags) outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+        if ("dns-out" !in tags) outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
 
         // ---- DNS ----
         val dnsServers = JSONArray()
@@ -107,8 +106,8 @@ object ConfigBuilder {
 
         // ---- Routing ----
         val rules = JSONArray()
-        if (!forTest && s.dnsEnabled) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
-        if (s.dnsEnabled && bridge && s.bridgeMode == 0 && s.bridgeDns) rules.put(rule("bridge") { put("inboundTag", arr("dns-internal")) })
+        if (!forTest) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
+        if (bridge && s.bridgeMode == 0 && s.bridgeDns) rules.put(rule("bridge") { put("inboundTag", arr("dns-internal")) })
         if (s.bypassLan) {
             rules.put(rule("direct") {
                 put("ip", arr("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"))
@@ -144,10 +143,9 @@ object ConfigBuilder {
         val root = JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
             .put("stats", JSONObject())
+            .put("dns", dns)
             .put("outbounds", outbounds)
             .put("routing", routing)
-
-        if (s.dnsEnabled) root.put("dns", dns)
 
         if (useBalancer) {
             root.put("observatory", JSONObject()
@@ -166,11 +164,7 @@ object ConfigBuilder {
                 .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
             if (s.sniffing) tun.put("sniffing", JSONObject().put("enabled", true)
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
-            val inbounds = JSONArray().put(tun)
-            val checkPort = app.novax.client.data.CheckProxy.allocate()
-            if (checkPort > 0) inbounds.put(JSONObject().put("tag", "ip-check").put("listen", "127.0.0.1").put("port", checkPort)
-                .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false)))
-            root.put("inbounds", inbounds)
+            root.put("inbounds", JSONArray().put(tun))
         }
         val policy = JSONObject()
             .put("levels", JSONObject().put("8", JSONObject()
@@ -179,31 +173,6 @@ object ConfigBuilder {
                 .put("statsOutboundUplink", true)
                 .put("statsOutboundDownlink", true))
         root.put("policy", policy)
-        return root.toString()
-    }
-
-    /**
-     * Preserve imported Xray JSON as-is: its routing, DNS, balancers and multiple outbounds
-     * must not be reduced to the first outbound during connection setup.
-     */
-    private fun buildFullXrayJson(p: Profile, s: AppSettings, forTest: Boolean): String {
-        val root = JSONObject(p.link)
-        require(root.optJSONArray("outbounds") != null) { "کانفیگ Xray باید outbounds داشته باشد" }
-        if (!s.dnsEnabled) root.remove("dns")
-        val inbounds = JSONArray()
-        if (!forTest) {
-            val tun = JSONObject()
-                .put("tag", "tun-in")
-                .put("protocol", "tun")
-                .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
-            if (s.sniffing) tun.put("sniffing", JSONObject().put("enabled", true)
-                .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
-            inbounds.put(tun)
-            val checkPort = app.novax.client.data.CheckProxy.allocate()
-            if (checkPort > 0) inbounds.put(JSONObject().put("tag", "ip-check").put("listen", "127.0.0.1").put("port", checkPort)
-                .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false)))
-        }
-        root.put("inbounds", inbounds)
         return root.toString()
     }
 
@@ -228,15 +197,15 @@ object ConfigBuilder {
             .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
             .put("sniffing", JSONObject().put("enabled", true)
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", false))
-        val root = JSONObject()
+        return JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
+            .put("dns", JSONObject().put("servers", JSONArray().put("1.1.1.1")).put("tag", "dns-internal"))
             .put("inbounds", JSONArray().put(tun))
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
             .put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
                 .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
-        if (s.dnsEnabled) root.put("dns", JSONObject().put("servers", JSONArray().put("1.1.1.1")).put("tag", "dns-internal"))
-        return root.toString()
+            .toString()
     }
 
     /** Xray's built-in WireGuard outbound (supports Cloudflare WARP's `reserved` bytes). */

@@ -174,24 +174,6 @@ fun FreeScreen(onOpenServers: () -> Unit) {
         FreeMethod(Icons.Rounded.Public, "۵) اسکنر آی‌پی تمیز Cloudflare", "آی‌پی‌های کلودفلر را از شبکهٔ خودت تست می‌کند و بهترین را به‌عنوان «آی‌پی تمیز» در تنظیمات می‌گذارد. فقط برای کانفیگ‌های پشت Cloudflare اثر دارد.", "شروع اسکن آی‌پی") {
             cleanDialog = true
         }
-        GlassCard(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(Icons.Rounded.Dns)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("۶) DNS ضدتحریم", color = TextHi, fontWeight = FontWeight.SemiBold)
-                    Text("رایگان؛ سایت‌های تحریمی (گیت‌هاب، گوگل‌پلی و...) را بدون VPN هم باز می‌کند. با یک لمس اعمال می‌شود.", color = TextLo, fontSize = 12.sp)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("شکن" to "178.22.122.100", "۴۰۳" to "10.202.10.202", "الکترو" to "78.157.42.100", "رادار" to "10.202.10.10", "بگذر" to "185.55.226.26").forEach { (n, ip) ->
-                    NovaChip(if (st.domesticDns == ip) "$n ✓" else n, st.domesticDns == ip) {
-                        Store.updateSettings { it.copy(domesticDns = ip) }; toast("DNS روی $n تنظیم شد")
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(8.dp))
     }
 
