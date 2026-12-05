@@ -45,6 +45,7 @@ object ConfigBuilder {
      * @param forTest build a config without the TUN inbound (used for real-delay tests).
      */
     fun build(p: Profile, s: AppSettings, assetsDir: File, forTest: Boolean = false): String {
+        if (p.type == "json") return buildFullXrayJson(p, s, forTest)
         val hasGeoIp = File(assetsDir, "geoip.dat").exists()
         val hasGeoSite = File(assetsDir, "geosite.dat").exists()
 
@@ -178,6 +179,31 @@ object ConfigBuilder {
                 .put("statsOutboundUplink", true)
                 .put("statsOutboundDownlink", true))
         root.put("policy", policy)
+        return root.toString()
+    }
+
+    /**
+     * Preserve imported Xray JSON as-is: its routing, DNS, balancers and multiple outbounds
+     * must not be reduced to the first outbound during connection setup.
+     */
+    private fun buildFullXrayJson(p: Profile, s: AppSettings, forTest: Boolean): String {
+        val root = JSONObject(p.link)
+        require(root.optJSONArray("outbounds") != null) { "کانفیگ Xray باید outbounds داشته باشد" }
+        if (!s.dnsEnabled) root.remove("dns")
+        val inbounds = JSONArray()
+        if (!forTest) {
+            val tun = JSONObject()
+                .put("tag", "tun-in")
+                .put("protocol", "tun")
+                .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
+            if (s.sniffing) tun.put("sniffing", JSONObject().put("enabled", true)
+                .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
+            inbounds.put(tun)
+            val checkPort = app.novax.client.data.CheckProxy.allocate()
+            if (checkPort > 0) inbounds.put(JSONObject().put("tag", "ip-check").put("listen", "127.0.0.1").put("port", checkPort)
+                .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false)))
+        }
+        root.put("inbounds", inbounds)
         return root.toString()
     }
 
