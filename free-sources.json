@@ -2,5 +2,6 @@
   "_help": "این فایل را در گیت‌هاب ویرایش کنید؛ همهٔ کاربران بدون آپدیت برنامه تغییرات را می‌گیرند.",
   "subscriptions": [],
   "sources": [],
-  "warp_endpoints": []
+  "warp_endpoints": [],
+  "telegram_proxy": ""
 }

@@ -14,7 +14,9 @@ fun NovaApp(onToggle: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showApps by remember { mutableStateOf(false) }
     val st by Store.settings.collectAsStateWithLifecycle()
-    SideEffect { ThemeState.index = st.theme; ThemeState.glow = st.glow }
+    if (ThemeState.index != st.theme) ThemeState.index = st.theme
+    if (ThemeState.glow != st.glow) ThemeState.glow = st.glow
+    LaunchedEffect(Unit) { runCatching { Store.autoRefreshFreeSubs() } }
     NovaBackground {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {

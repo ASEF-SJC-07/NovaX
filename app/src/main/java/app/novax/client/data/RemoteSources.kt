@@ -105,6 +105,11 @@ object RemoteSources {
         return (FreeConfigs.FREE_SUBS + extra).distinctBy { it.second }
     }
 
+    fun telegramProxy(c: Context): String =
+        prefs(c).getString("tg_proxy", "")!!.ifBlank { json(c)?.optString("telegram_proxy").orEmpty() }
+
+    fun setTelegramProxy(c: Context, url: String) { prefs(c).edit().putString("tg_proxy", url.trim()).apply() }
+
     fun warpEndpoints(c: Context): List<String> =
         (WARP_DEFAULT_ENDPOINTS + strings(json(c)?.optJSONArray("warp_endpoints"))).distinct()
 

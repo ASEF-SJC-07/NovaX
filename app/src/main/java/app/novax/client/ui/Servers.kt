@@ -72,7 +72,7 @@ fun ServersScreen() {
     var busyAll by remember { mutableStateOf(false) }
     var busyPingSub by remember { mutableStateOf<String?>(null) }
     var busyPingOne by remember { mutableStateOf<String?>(null) }
-    var configExpanded by remember { mutableStateOf(true) }
+    val configExpanded = expandedSubs["__local__"] ?: false
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
     fun toastImport(n: Int) =
@@ -228,8 +228,9 @@ fun ServersScreen() {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(subs, key = { "subscription-${it.id}" }) { sub ->
-                val expanded = expandedSubs[sub.id] ?: true
+            subs.forEach { sub ->
+            val expanded = expandedSubs[sub.id] ?: false
+            item(key = "subscription-${sub.id}") {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().clickable { Store.setSubscriptionExpanded(sub.id, !expanded) }.padding(vertical = 4.dp),
@@ -273,20 +274,22 @@ fun ServersScreen() {
                             }
                         }
                     }
-                    if (expanded) {
-                        val subProfiles = shown.filter { it.subId == sub.id }
-                        if (subProfiles.isEmpty()) Text(stringResource(R.string.no_subscription_nodes), color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
-                        else subProfiles.forEach { p ->
-                            ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link, busyPing = busyPingOne == p.id, onPing = { pingOne(p.id) })
-                        }
-                    }
                 }
+            }
+            if (expanded) {
+                val subProfiles = shown.filter { it.subId == sub.id }
+                if (subProfiles.isEmpty()) item(key = "empty-${sub.id}") {
+                    Text(stringResource(R.string.no_subscription_nodes), color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                } else items(subProfiles, key = { "p-${sub.id}-${it.id}" }) { p ->
+                    ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link, busyPing = busyPingOne == p.id, onPing = { pingOne(p.id) })
+                }
+            }
             }
             val localProfiles = shown.filter { it.subId == null }
             if (localProfiles.isNotEmpty()) item(key = "local-config") {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { configExpanded = !configExpanded }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clickable { Store.setSubscriptionExpanded("__local__", !configExpanded) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (configExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Cyan)
@@ -296,10 +299,10 @@ fun ServersScreen() {
                         Text(stringResource(R.string.local_config_group), color = TextHi, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                         Text("${localProfiles.size}", color = TextLo, fontSize = 11.sp)
                     }
-                    if (configExpanded) localProfiles.forEach { p ->
-                        ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link, busyPing = busyPingOne == p.id, onPing = { pingOne(p.id) })
-                    }
                 }
+            }
+            if (configExpanded) items(localProfiles, key = { "p-local-${it.id}" }) { p ->
+                ServerRow(p, selected = (sel ?: profiles.firstOrNull()?.id) == p.id, ping = pings[p.id], isBridge = st.bridgeLink.trim() == p.link, busyPing = busyPingOne == p.id, onPing = { pingOne(p.id) })
             }
             if (profiles.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 56.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -411,22 +414,20 @@ private fun ServerRow(p: Profile, selected: Boolean, ping: Long?, isBridge: Bool
             ) { Text(protoLabel(p.type), color = protoColor(p.type), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(profileSubtitle(p), color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (isBridge) Text(stringResource(R.string.bridge_badge), color = Mint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
             if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = Mint, modifier = Modifier.size(22.dp).padding(end = 2.dp))
-            IconButton(onClick = { copyToClipboard(context, p.link) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.ContentCopy, stringResource(R.string.copy_link), tint = TextLo, modifier = Modifier.size(18.dp))
-            }
             if (busyPing) CircularProgressIndicator(Modifier.size(18.dp), color = Cyan, strokeWidth = 2.dp)
-            else IconButton(onClick = onPing, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Speed, stringResource(R.string.test_all), tint = Cyan, modifier = Modifier.size(18.dp))
-            }
             PingChip(ping)
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.MoreVert, null, tint = TextLo) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("تست پینگ") },
+                        leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                        onClick = { menu = false; onPing() })
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.copy_link)) },
                         leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },

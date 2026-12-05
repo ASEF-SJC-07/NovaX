@@ -114,7 +114,7 @@ fun NovaChip(text: String, selected: Boolean, onClick: () -> Unit) {
         fontSize = 13.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .then(if (selected) Modifier.background(Accent) else Modifier.background(Color.White.copy(alpha = 0.07f)))
+            .then(if (selected) Modifier.background(Accent) else Modifier.background(Violet.copy(alpha = 0.16f)).border(1.dp, Violet.copy(alpha = 0.40f), RoundedCornerShape(14.dp)))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     )

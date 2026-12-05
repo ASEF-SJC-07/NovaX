@@ -265,6 +265,7 @@ jobs:
         run: |
           $u = "https://raw.githubusercontent.com/${{ github.repository }}/main/free-sources.json"
           Set-Content -Path desktop/src/main/resources/remote.txt -Value $u -NoNewline
+          Set-Content -Path desktop/src/main/resources/version.txt -Value "1.1.${{ github.run_number }}" -NoNewline
       - name: Build Windows desktop packages
         run: gradle :desktop:packageReleaseExe :desktop:packageReleaseMsi --stacktrace
       - uses: actions/upload-artifact@v4
