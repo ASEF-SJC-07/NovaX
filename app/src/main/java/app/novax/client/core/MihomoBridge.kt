@@ -57,7 +57,13 @@ object MihomoBridge {
         root["secret"] = key
         if (useLocalGeo && root["geodata-mode"] == null) root["geodata-mode"] = true
 
-        // Preserve the imported Mihomo DNS configuration without NovaX injection.
+        // Go on Android has no system resolver, so Mihomo must always have its own DNS servers.
+        val dns = LinkedHashMap<Any?, Any?>((root["dns"] as? Map<Any?, Any?>) ?: emptyMap())
+        dns.remove("listen")
+        if (dns["enable"] != true) dns["enable"] = true
+        if ((dns["nameserver"] as? List<*>).isNullOrEmpty()) dns["nameserver"] = listOf("https://1.1.1.1/dns-query", "8.8.8.8")
+        if ((dns["default-nameserver"] as? List<*>).isNullOrEmpty()) dns["default-nameserver"] = listOf("1.1.1.1", "8.8.8.8")
+        root["dns"] = dns
 
         val options = DumperOptions().apply { defaultFlowStyle = DumperOptions.FlowStyle.BLOCK }
         return Yaml(options).dump(root)
