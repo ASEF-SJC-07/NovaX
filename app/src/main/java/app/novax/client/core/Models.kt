@@ -38,6 +38,7 @@ data class AppSettings(
     val mtu: Int = 1500,
     val ipv6: Boolean = false,
     val mux: Boolean = false,
+    val remoteDns: String = "https://1.1.1.1/dns-query",
     val bypassLan: Boolean = true,
     val bypassIran: Boolean = false,
     val perAppMode: Int = 0,   // 0 off, 1 only selected, 2 bypass selected
@@ -62,6 +63,7 @@ data class AppSettings(
     val pingUrl: String = "https://www.gstatic.com/generate_204",
     val autoReconnect: Boolean = true,
     val notifSpeed: Boolean = true,
+    val domesticDns: String = "178.22.122.100",
     val directDomains: String = "",
     val blockDomains: String = "",
     val theme: Int = 0,
