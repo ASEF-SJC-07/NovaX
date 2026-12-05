@@ -11,7 +11,6 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URL
@@ -21,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal object FreeConfigBatch {
     val freeSubs = listOf(
-        "ترکیبی ایران (Telegram Collector)" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
+        "ترکیبی ایران • منبع عمومی" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
         "ایران • IranianConfigCollectors" to "https://raw.githubusercontent.com/IranianConfigCollectors/ConfigCollectors/main/configs/all.txt",
         "جهانی • MatinGhanbari" to "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt",
