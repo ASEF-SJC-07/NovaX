@@ -45,7 +45,6 @@ object ConfigBuilder {
      * @param forTest build a config without the TUN inbound (used for real-delay tests).
      */
     fun build(p: Profile, s: AppSettings, assetsDir: File, forTest: Boolean = false): String {
-        if (p.type == "json") return buildFullXrayJson(p, s, forTest)
         val hasGeoIp = File(assetsDir, "geoip.dat").exists()
         val hasGeoSite = File(assetsDir, "geosite.dat").exists()
 
@@ -79,7 +78,7 @@ object ConfigBuilder {
         val tags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).optString("tag") }.toSet()
         if ("direct" !in tags) outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject()))
         if ("block" !in tags) outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole").put("settings", JSONObject()))
-        // DNS is not injected by NovaX; imported profiles retain their own DNS settings.
+        // DNS injection removed; imported profiles retain their own resolver settings.
 
         // In split mode with fallback, normal traffic goes through a balancer: Cloudflare first,
         // the bridge only if Cloudflare stops answering.
@@ -90,6 +89,7 @@ object ConfigBuilder {
 
         // ---- Routing ----
         val rules = JSONArray()
+        if (!forTest) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
         if (s.bypassLan) {
             rules.put(rule("direct") {
                 put("ip", arr("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"))
@@ -128,7 +128,6 @@ object ConfigBuilder {
             .put("outbounds", outbounds)
             .put("routing", routing)
 
-
         if (useBalancer) {
             root.put("observatory", JSONObject()
                 .put("subjectSelector", if (s.bridgeMode == 2) arr(proxyTag, "bridge") else arr(proxyTag))
@@ -146,9 +145,7 @@ object ConfigBuilder {
                 .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
             if (s.sniffing) tun.put("sniffing", JSONObject().put("enabled", true)
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
-            val inbounds = JSONArray().put(tun)
-                .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false)))
-            root.put("inbounds", inbounds)
+            root.put("inbounds", JSONArray().put(tun))
         }
         val policy = JSONObject()
             .put("levels", JSONObject().put("8", JSONObject()
@@ -157,28 +154,6 @@ object ConfigBuilder {
                 .put("statsOutboundUplink", true)
                 .put("statsOutboundDownlink", true))
         root.put("policy", policy)
-        return root.toString()
-    }
-
-    /**
-     * Preserve imported Xray JSON as-is: its routing, DNS, balancers and multiple outbounds
-     * must not be reduced to the first outbound during connection setup.
-     */
-    private fun buildFullXrayJson(p: Profile, s: AppSettings, forTest: Boolean): String {
-        val root = JSONObject(p.link)
-        require(root.optJSONArray("outbounds") != null) { "کانفیگ Xray باید outbounds داشته باشد" }
-        val inbounds = JSONArray()
-        if (!forTest) {
-            val tun = JSONObject()
-                .put("tag", "tun-in")
-                .put("protocol", "tun")
-                .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
-            if (s.sniffing) tun.put("sniffing", JSONObject().put("enabled", true)
-                .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", true))
-            inbounds.put(tun)
-                .put("protocol", "socks").put("settings", JSONObject().put("auth", "noauth").put("udp", false)))
-        }
-        root.put("inbounds", inbounds)
         return root.toString()
     }
 
@@ -203,14 +178,14 @@ object ConfigBuilder {
             .put("settings", JSONObject().put("name", "xray0").put("MTU", s.mtu).put("userLevel", 8))
             .put("sniffing", JSONObject().put("enabled", true)
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", false))
-        val root = JSONObject()
+        return JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
             .put("inbounds", JSONArray().put(tun))
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
             .put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
                 .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
-        return root.toString()
+            .toString()
     }
 
     /** Xray's built-in WireGuard outbound (supports Cloudflare WARP's `reserved` bytes). */
