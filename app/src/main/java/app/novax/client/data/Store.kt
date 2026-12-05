@@ -152,13 +152,13 @@ object Store {
                 .also { subs.value = subs.value + it; saveSubs() }
 
     /** Discover into a temporary batch. Nothing is written to the user's server list yet. */
-    suspend fun discoverFree(sources: List<String> = FreeConfigs.SOURCES): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
+    suspend fun discoverFree(sources: List<String> = emptyList()): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
         freeFound.value = emptyList()
         try {
             FreeConfigs.fetchAndTest(
                 ctx = appCtx,
                 st = settings.value,
-                sources = sources,
+                sources = sources.ifEmpty { RemoteSources.listSources(appCtx) + RemoteSources.telegramUrls(appCtx) },
                 onProgress = { freeStatus.value = it },
                 onWorking = { profile, ms ->
                     freeFound.update { current ->
@@ -236,6 +236,17 @@ object Store {
         return addFreeBatch()
     }
 
+    /** Keeps the free public subscriptions fresh: refreshed in the background at most every 3 hours. */
+    suspend fun autoRefreshFreeSubs() {
+        val urls = RemoteSources.subscriptions(appCtx).map { it.second }.toSet()
+        val now = System.currentTimeMillis()
+        for (sub in subs.value.filter { it.url in urls }) {
+            val key = "auto_refresh_" + sub.id
+            if (now - sp.getLong(key, 0L) < 3 * 3600_000L) continue
+            runCatching { refreshSub(sub) }.onSuccess { sp.edit().putLong(key, now).apply() }
+        }
+    }
+
     suspend fun refreshSub(sub: Subscription): Int = withContext(Dispatchers.IO) {
         if (sub.url == FreeConfigs.SUB_URL) return@withContext refreshFree()
         val body = fetch(sub.url)
@@ -256,7 +267,17 @@ object Store {
         return c.inputStream.bufferedReader().use { it.readText() }
     }
 
-    suspend fun pingProfiles(ids: Collection<String>? = null) = coroutineScope {
+    /** Big groups (> 50 servers) are tested 10 at a time so the phone and the list stay responsive. */
+    suspend fun pingProfiles(ids: Collection<String>? = null) {
+        val targets = if (ids == null) profiles.value else profiles.value.filter { it.id in ids }
+        if (targets.size <= 50) return pingBatch(ids)
+        val all = targets.map { it.id }
+        pings.update { it - all.toSet() }
+        pingQuality.update { it - all.toSet() }
+        for (chunk in all.chunked(10)) pingBatch(chunk)
+    }
+
+    private suspend fun pingBatch(ids: Collection<String>?) = coroutineScope {
         val targets = if (ids == null) profiles.value else profiles.value.filter { it.id in ids }
         if (targets.isEmpty()) return@coroutineScope
         if (ids == null) {

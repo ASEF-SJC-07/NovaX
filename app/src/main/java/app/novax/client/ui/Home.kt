@@ -15,6 +15,8 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import app.novax.client.data.IpInfo
+import app.novax.client.data.UpdateCheck
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +85,10 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
             Text(fmtDuration(now - since), color = TextLo, fontSize = 15.sp)
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(14.dp))
+        IpCard(s is VpnState.Connected)
+        UpdateBanner()
+        Spacer(Modifier.height(14.dp))
         GlassCard(Modifier.fillMaxWidth(), onClick = onOpenServers) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -201,5 +206,52 @@ private fun ConnectButton(state: VpnState, onClick: () -> Unit) {
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.PowerSettingsNew, null, tint = Color.White, modifier = Modifier.size(64.dp)) }
+    }
+}
+
+@Composable
+private fun IpCard(connected: Boolean) {
+    val real by IpInfo.real.collectAsStateWithLifecycle()
+    val cur by IpInfo.current.collectAsStateWithLifecycle()
+    LaunchedEffect(connected) {
+        if (connected) { delay(2500); IpInfo.refresh(true) } else IpInfo.refresh(false)
+    }
+    val c = cur
+    val r = real
+    val (color, label) = when {
+        c == null -> Color.White to "مشخص نشد"
+        !connected -> Color.White to "قبل از اتصال"
+        r != null && c.ip == r.ip -> Amber to "مخفی نشده"
+        c.cc.equals("IR", true) -> Rose to "خروجی ایران؛ بد"
+        else -> Mint to "عالی؛ مخفی شد"
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).clip(RoundedCornerShape(6.dp)).background(color))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("IP شما", color = TextLo, fontSize = 12.sp)
+                Text(c?.ip ?: "—", color = TextHi, fontWeight = FontWeight.SemiBold)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                if (c != null && c.cc.isNotBlank()) Text(c.cc, color = TextLo, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var up by remember { mutableStateOf<UpdateCheck.Update?>(null) }
+    LaunchedEffect(Unit) { up = UpdateCheck.latest() }
+    up?.let { u ->
+        Spacer(Modifier.height(10.dp))
+        GlassCard(Modifier.fillMaxWidth(), onClick = {
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u.url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }) {
+            Text("نسخهٔ جدید ${u.tag} آماده است؛ برای دانلود لمس کن", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }

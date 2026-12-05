@@ -98,6 +98,10 @@ object FreeConfigs {
     val FREE_SUBS = listOf(
         "ترکیبی ایران (Telegram Collector)" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
+        "جهانی • mahdibland" to "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt",
+        "جهانی • ALIILAPRO" to "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/sub.txt",
+        "ترکیبی • soroushmirzaei" to "https://raw.githubusercontent.com/soroushmirzaei/telegram-configs-collector/main/splitted/mixed",
+        "جهانی • Pawdroid" to "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub",
         "ایران • IranianConfigCollectors" to "https://raw.githubusercontent.com/IranianConfigCollectors/ConfigCollectors/main/configs/all.txt",
         "VLESS ایران • youfoundamin" to "https://raw.githubusercontent.com/youfoundamin/V2rayCollector/main/vless_iran.txt",
         "جهانی • MatinGhanbari" to "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt",
@@ -110,12 +114,34 @@ object FreeConfigs {
     private const val MAX_BYTES_PER_SOURCE = 8_000_000
     private const val PER_SOURCE = 250
     private const val MAX_CANDIDATES = 480
-    private const val TARGET_WORKING = 40
-    private const val TEST_BUDGET_MS = 90_000L
+    private const val TARGET_WORKING = 80
+    private const val TEST_BUDGET_MS = 120_000L
     private const val MAX_LATENCY_MS = 3_500L
     private const val TCP_TIMEOUT_MS = 2_000
 
+    /** t.me is often filtered; try its mirror domains before giving up. */
     private fun download(url: String): String {
+        if (!url.startsWith("https://t.me/s/")) return downloadOnce(url)
+        val path = url.removePrefix("https://t.me/")
+        var last: Exception? = null
+        for (h in listOf("t.me", "telegram.me", "telegram.dog", "tx.me")) {
+            try {
+                var b = downloadOnce("https://$h/$path")
+                if (!b.contains("tgme_widget")) continue
+                // older posts: ?before=<oldest id>, up to 3 extra pages
+                var all = b
+                repeat(3) {
+                    val oldest = Regex("data-post=\"[^/\"]+/(\\d+)\"").findAll(b).map { it.groupValues[1].toLong() }.minOrNull() ?: return@repeat
+                    b = runCatching { downloadOnce("https://$h/$path?before=$oldest") }.getOrDefault("")
+                    all += b
+                }
+                return all
+            } catch (e: Exception) { last = e }
+        }
+        throw last ?: java.io.IOException("empty telegram page")
+    }
+
+    private fun downloadOnce(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 15_000
@@ -142,7 +168,9 @@ object FreeConfigs {
         var text = body.trim().removePrefix("\uFEFF")
         if (text.contains("tgme_widget")) {
             // Telegram web preview: pull links out of the HTML.
-            val plain = text.replace("&amp;", "&").replace("&#33;", "!").replace("&#39;", "'").replace("&quot;", "\"")
+            val plain = text.replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "\n")
+                .replace("&amp;", "&").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
+                .replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toInt().toChar().toString() }
             return LINK_RE.findAll(plain).mapNotNull { LinkParser.parseLine(it.value) }.toList()
         }
         if (!text.contains("://")) {
