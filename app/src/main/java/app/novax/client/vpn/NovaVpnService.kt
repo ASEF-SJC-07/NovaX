@@ -125,8 +125,11 @@ class NovaVpnService : VpnService() {
     private fun buildTun(st: AppSettings, mihomo: Boolean): ParcelFileDescriptor? {
         val b = Builder().setSession("NovaX").setMtu(st.mtu)
             .addAddress("10.10.14.1", 30).addRoute("0.0.0.0", 0)
+        if (mihomo) b.addDnsServer("10.10.14.2")
+        else b.addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
         if (st.ipv6) {
             b.addAddress("fd10:14::1", 126).addRoute("::", 0)
+            b.addDnsServer(if (mihomo) "fd10:14::2" else "2606:4700:4700::1111")
         }
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
         if (st.perAppMode == 1 && st.apps.isNotEmpty()) {
