@@ -73,6 +73,9 @@ private fun DesktopUi(initialFile: String?) {
     var port by remember { mutableStateOf("7890") }
     var pingBusy by remember { mutableStateOf(false) }
     var pingStatus by remember { mutableStateOf("") }
+    var publicIp by remember { mutableStateOf("در حال دریافت...") }
+    var publicCountry by remember { mutableStateOf("") }
+    var publicFlag by remember { mutableStateOf("🌐") }
     var subscriptions by remember { mutableStateOf(DesktopSubscriptionStore.loadSubscriptions()) }
     var selectedSubId by remember { mutableStateOf(DesktopSubscriptionStore.loadSelected(subscriptions)) }
     var subNodes by remember { mutableStateOf(DesktopSubscriptionStore.loadNodes(selectedSubId)) }
@@ -108,6 +111,34 @@ private fun DesktopUi(initialFile: String?) {
     }
 
     val runner = remember { CoreRunner() }
+    LaunchedEffect(running) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val connection = java.net.URL("https://ipwho.is/").openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 4000
+                connection.readTimeout = 4000
+                try {
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    fun field(name: String): String = body.substringAfter("\"$name\"", "")
+                        .substringAfter(":", "").trim().removePrefix("\"").takeWhile { it != '"' }
+                    val ip = field("ip")
+                    val country = field("country")
+                    val code = field("country_code").uppercase()
+                    val flag = code.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("").ifBlank { "🌐" }
+                    Triple(ip, country, flag)
+                } finally { connection.disconnect() }
+            }.getOrNull()
+        }
+        if (result != null && result.first.isNotBlank()) {
+            publicIp = result.first
+            publicCountry = result.second
+            publicFlag = result.third
+        } else {
+            publicIp = "در دسترس نیست"
+            publicCountry = ""
+            publicFlag = "🌐"
+        }
+    }
 
     fun openConfig(candidate: File) {
         try {
@@ -169,6 +200,16 @@ private fun DesktopUi(initialFile: String?) {
                 if (dialog.file != null) openConfig(File(dialog.directory, dialog.file))
             }) { Text("وارد کردن کانفیگ") }
             Text(config?.absolutePath ?: "فایلی انتخاب نشده است")
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("IP عمومی", style = MaterialTheme.typography.labelMedium)
+                        Text(publicIp, style = MaterialTheme.typography.titleMedium)
+                        if (publicCountry.isNotBlank()) Text(publicCountry, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(publicFlag, style = MaterialTheme.typography.headlineMedium)
+                }
+            }
 
             }
             if (tab == 1) {
