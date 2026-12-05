@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
- * Collects public free configs from community lists and Telegram collectors
- * (Iran-focused and global), tests each candidate once, and streams working results.
+ * Collects public free configs from independent Iranian and global subscription lists,
+ * tests each candidate once, and streams responsive results.
  *
  * Cancel anytime via coroutine cancellation. There is no hard maximum of kept configs.
  */
@@ -38,9 +38,9 @@ object FreeConfigs {
     const val SUB_URL = "novax://free"
     const val SUB_NAME = "کانفیگ رایگان"
 
-    /** Community lists: Telegram collectors + Iran-oriented + global aggregators. Offline sources are skipped. */
+    /** Public Iranian and global config feeds. Unavailable sources are skipped. */
     val SOURCES = listOf(
-        // Telegram collectors (Iran-focused)
+        // Public mixed and protocol-specific feeds
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/base64/mix",
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/vless",
@@ -134,17 +134,9 @@ object FreeConfigs {
         }
     }
 
-    private val LINK_RE = Regex("(?:vless|vmess|trojan|ss)://[^\\s<>\"']+")
 
     private fun parse(body: String): List<Profile> {
         var text = body.trim().removePrefix("\uFEFF")
-        if (text.contains("tgme_widget")) {
-            // Telegram web preview: pull links out of the HTML.
-            val plain = text.replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "\n")
-                .replace("&amp;", "&").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
-                .replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toInt().toChar().toString() }
-            return LINK_RE.findAll(plain).mapNotNull { LinkParser.parseLine(it.value) }.toList()
-        }
         if (!text.contains("://")) {
             text = runCatching { String(Base64.decode(text, Base64.DEFAULT), Charsets.UTF_8) }.getOrNull()
                 ?: runCatching { String(Base64.decode(text, Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8) }.getOrNull()
