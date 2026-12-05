@@ -218,15 +218,18 @@ object FreeConfigs {
     ): List<Pair<Profile, Long>> = withContext(Dispatchers.IO) {
         val sourceDone = AtomicInteger(0)
         onProgress("آماده‌سازی دریافت از ${sources.size} منبع…")
+        val sourceSemaphore = Semaphore(8)
         val lists = coroutineScope {
             sources.mapIndexed { index, url ->
                 async {
-                    ensureActive()
-                    val parsed = runCatching { parse(runInterruptible { download(url) }) }.getOrDefault(emptyList())
-                    ensureActive()
-                    val done = sourceDone.incrementAndGet()
-                    onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
-                    parsed
+                    sourceSemaphore.withPermit {
+                        ensureActive()
+                        val parsed = runCatching { parse(runInterruptible { download(url) }) }.getOrDefault(emptyList())
+                        ensureActive()
+                        val done = sourceDone.incrementAndGet()
+                        onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
+                        parsed
+                    }
                 }
             }.awaitAll()
         }
