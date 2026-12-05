@@ -554,6 +554,7 @@ private fun DesktopUi(initialFile: String?) {
       }
     }
 }
+}
 
 /**
  * Read plain or base64-wrapped Mihomo subscription YAML. Keep the decoded text
