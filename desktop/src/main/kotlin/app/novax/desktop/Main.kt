@@ -111,32 +111,67 @@ private fun DesktopUi(initialFile: String?) {
     }
 
     val runner = remember { CoreRunner() }
-    LaunchedEffect(running) {
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val connection = java.net.URL("https://ipwho.is/").openConnection() as java.net.HttpURLConnection
-                connection.connectTimeout = 4000
-                connection.readTimeout = 4000
-                try {
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }
-                    fun field(name: String): String = body.substringAfter("\"$name\"", "")
-                        .substringAfter(":", "").trim().removePrefix("\"").takeWhile { it != '"' }
-                    val ip = field("ip")
-                    val country = field("country")
-                    val code = field("country_code").uppercase()
-                    val flag = code.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("").ifBlank { "🌐" }
-                    Triple(ip, country, flag)
-                } finally { connection.disconnect() }
-            }.getOrNull()
-        }
-        if (result != null && result.first.isNotBlank()) {
-            publicIp = result.first
-            publicCountry = result.second
-            publicFlag = result.third
-        } else {
-            publicIp = "در دسترس نیست"
+    LaunchedEffect(running, tun, systemProxy, port) {
+        if (!running) {
+            publicIp = "پس از اتصال نمایش داده می‌شود"
             publicCountry = ""
             publicFlag = "🌐"
+        } else {
+            val routeProxy = when {
+                tun -> java.net.Proxy.NO_PROXY
+                systemProxy -> java.net.Proxy(
+                    java.net.Proxy.Type.HTTP,
+                    InetSocketAddress("127.0.0.1", port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 7890)
+                )
+                else -> null
+            }
+            if (routeProxy == null) {
+                publicIp = "برای دیدن IP خروجی، پراکسی سیستم یا TUN را فعال کن"
+                publicCountry = ""
+                publicFlag = "🌐"
+            } else {
+                publicIp = "در حال بررسی IP خروجی…"
+                val result = withContext(Dispatchers.IO) {
+                    val providers = listOf(
+                        Triple("https://ipwho.is/", "country", "country_code"),
+                        Triple("https://ipapi.co/json/", "country_name", "country_code"),
+                        Triple("https://ipinfo.io/json", "country", "country")
+                    )
+                    var found: Triple<String, String, String>? = null
+                    for ((url, countryField, codeField) in providers) {
+                        val attempt = runCatching {
+                            val connection = java.net.URL(url).openConnection(routeProxy) as java.net.HttpURLConnection
+                            connection.connectTimeout = 5000
+                            connection.readTimeout = 5000
+                            connection.setRequestProperty("Accept", "application/json")
+                            connection.setRequestProperty("User-Agent", "NovaX/1.0")
+                            try {
+                                if (connection.responseCode !in 200..299) return@runCatching null
+                                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                                fun field(name: String): String =
+                                    Regex("\\"" + name + "\\"\\s*:\\s*\\"([^\\"]*)\\"")
+                                        .find(body)?.groupValues?.getOrNull(1).orEmpty()
+                                val ip = field("ip")
+                                if (ip.isBlank()) return@runCatching null
+                                val country = field(countryField)
+                                val code = field(codeField).uppercase()
+                                Triple(ip, country, code)
+                            } finally { connection.disconnect() }
+                        }.getOrNull()
+                        if (attempt != null) { found = attempt; break }
+                    }
+                    found
+                }
+                if (result != null) {
+                    publicIp = result.first
+                    publicCountry = result.second
+                    publicFlag = result.third.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("").ifBlank { "🌐" }
+                } else {
+                    publicIp = "IP خروجی از مسیر تونل دریافت نشد"
+                    publicCountry = ""
+                    publicFlag = "🌐"
+                }
+            }
         }
     }
 
