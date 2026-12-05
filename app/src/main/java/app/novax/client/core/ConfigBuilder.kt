@@ -78,7 +78,24 @@ object ConfigBuilder {
         val tags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).optString("tag") }.toSet()
         if ("direct" !in tags) outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject()))
         if ("block" !in tags) outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole").put("settings", JSONObject()))
-        // DNS injection removed; imported profiles retain their own resolver settings.
+        if ("dns-out" !in tags) outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+
+        // ---- DNS ----
+        val dnsServers = JSONArray()
+        val localHosts = listOfNotNull(mainHost, bridgeHost).filter { !isIp(it) }.distinct()
+        if (localHosts.isNotEmpty()) {
+            dnsServers.put(JSONObject().put("address", "localhost").put("domains", arrOf(localHosts.map { "full:$it" })))
+        }
+        if (s.bypassIran) {
+            val d = JSONArray().put("regexp:.*\\.ir$")
+            if (hasGeoSite) d.put("geosite:category-ir")
+            dnsServers.put(JSONObject().put("address", s.domesticDns.ifBlank { "178.22.122.100" }).put("domains", d).put("skipFallback", true))
+        }
+        dnsServers.put(s.remoteDns.ifBlank { "https://1.1.1.1/dns-query" })
+        dnsServers.put("1.1.1.1")
+        val dns = JSONObject().put("servers", dnsServers)
+            .put("queryStrategy", if (s.ipv6) "UseIP" else "UseIPv4")
+            .put("tag", "dns-internal")
 
         // In split mode with fallback, normal traffic goes through a balancer: Cloudflare first,
         // the bridge only if Cloudflare stops answering.
@@ -89,6 +106,8 @@ object ConfigBuilder {
 
         // ---- Routing ----
         val rules = JSONArray()
+        if (!forTest) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
+        if (bridge && s.bridgeMode == 0 && s.bridgeDns) rules.put(rule("bridge") { put("inboundTag", arr("dns-internal")) })
         if (s.bypassLan) {
             rules.put(rule("direct") {
                 put("ip", arr("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"))
@@ -124,6 +143,7 @@ object ConfigBuilder {
         val root = JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
             .put("stats", JSONObject())
+            .put("dns", dns)
             .put("outbounds", outbounds)
             .put("routing", routing)
 
@@ -179,6 +199,7 @@ object ConfigBuilder {
                 .put("destOverride", arr("http", "tls", "quic")).put("routeOnly", false))
         return JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
+            .put("dns", JSONObject().put("servers", JSONArray().put("1.1.1.1")).put("tag", "dns-internal"))
             .put("inbounds", JSONArray().put(tun))
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
