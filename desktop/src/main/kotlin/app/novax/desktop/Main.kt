@@ -51,7 +51,7 @@ private val themeFile get() = File(System.getProperty("user.home"), ".novax/them
 private fun loadTheme(): Int = runCatching { themeFile.readText().trim().toInt() }.getOrDefault(0).coerceIn(0, PALETTES.lastIndex)
 private fun saveTheme(i: Int) { runCatching { themeFile.parentFile.mkdirs(); themeFile.writeText(i.toString()) } }
 
-private enum class Engine(val label: String) {
+internal enum class Engine(val label: String) {
     XRAY("Xray"), CLASH("Mihomo"), SINGBOX("sing-box"),
     /** WireGuard runs on the Xray core (its built-in WireGuard outbound). */
     WIREGUARD("WireGuard"),
