@@ -57,6 +57,42 @@ private enum class Engine(val label: String) {
     WIREGUARD("WireGuard"),
 }
 
+private fun localProxyFor(engine: Engine, file: File, fallbackPort: Int): java.net.Proxy? = runCatching {
+    fun proxy(type: java.net.Proxy.Type, rawPort: Any?): java.net.Proxy? {
+        val p = (rawPort as? Number)?.toInt() ?: rawPort?.toString()?.toIntOrNull() ?: return null
+        if (p !in 1..65535) return null
+        return java.net.Proxy(type, InetSocketAddress("127.0.0.1", p))
+    }
+    when (engine) {
+        Engine.WIREGUARD -> java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
+        Engine.CLASH -> {
+            val root = Yaml().load<Any>(mihomoYamlText(file)) as? Map<*, *> ?: emptyMap<Any, Any>()
+            proxy(java.net.Proxy.Type.HTTP, root["mixed-port"] ?: root["port"])
+                ?: proxy(java.net.Proxy.Type.SOCKS, root["socks-port"])
+        }
+        Engine.XRAY -> {
+            val root = loadJsonMap(file.readText())
+            val inbound = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+                .firstOrNull { it["protocol"]?.toString()?.lowercase() in setOf("http", "socks") }
+            if (inbound == null) null else {
+                val type = if (inbound["protocol"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
+                proxy(type, inbound["port"])
+            }
+        }
+        Engine.SINGBOX -> {
+            val root = loadJsonMap(file.readText())
+            val inbounds = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+            val inbound = inbounds.firstOrNull { it["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") }
+            if (inbound == null && inbounds.isEmpty()) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
+            else if (inbound == null) null
+            else {
+                val type = if (inbound["type"]?.toString()?.equals("socks", true) == true) java.net.Proxy.Type.SOCKS else java.net.Proxy.Type.HTTP
+                proxy(type, inbound["listen_port"])
+            }
+        }
+    }
+}.getOrNull()
+
 /** A path passed on the command line (Windows "Open with" / drag onto the exe) is opened on start. */
 fun main(args: Array<String>) = application {
     Window(onCloseRequest = ::exitApplication, title = "NovaX") { DesktopUi(args.firstOrNull()) }
@@ -111,18 +147,18 @@ private fun DesktopUi(initialFile: String?) {
     }
 
     val runner = remember { CoreRunner() }
-    LaunchedEffect(running, tun, systemProxy, port) {
+    LaunchedEffect(running, tun, systemProxy, port, engine, config) {
         if (!running) {
             publicIp = "پس از اتصال نمایش داده می‌شود"
             publicCountry = ""
             publicFlag = "🌐"
         } else {
+            val fallbackPort = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 7890
             val routeProxy = when {
                 tun -> java.net.Proxy.NO_PROXY
-                systemProxy -> java.net.Proxy(
-                    java.net.Proxy.Type.HTTP,
-                    InetSocketAddress("127.0.0.1", port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 7890)
-                )
+                config != null -> localProxyFor(engine, config!!, fallbackPort)
+                    ?: if (systemProxy) java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort)) else null
+                systemProxy -> java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", fallbackPort))
                 else -> null
             }
             if (routeProxy == null) {
@@ -952,8 +988,8 @@ internal class CoreRunner {
 }
 
 
-private data class DesktopSubscription(val id: String, val name: String, val url: String)
-private data class DesktopNode(
+internal data class DesktopSubscription(val id: String, val name: String, val url: String)
+internal data class DesktopNode(
     val id: String, val name: String, val raw: String, val kind: String,
     val host: String, val port: Int,
 )
