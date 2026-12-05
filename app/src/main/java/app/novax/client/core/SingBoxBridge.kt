@@ -45,7 +45,7 @@ object SingBoxBridge {
         major > 1 || minor >= 12
     } catch (_: Throwable) { true }
 
-    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, modern: Boolean): String {
+    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, modern: Boolean, dnsEnabled: Boolean): String {
         val root = JSONObject(raw)
         // Our own local inbound replaces whatever the file had (TUN, mixed, ...).
         root.put("inbounds", JSONArray().put(JSONObject()
@@ -63,29 +63,34 @@ object SingBoxBridge {
         if (!log.has("level")) log.put("level", "warn")
         root.put("log", log)
 
-        // Go on Android has no system resolver, so sing-box needs its own DNS server.
-        val dns = root.optJSONObject("dns") ?: JSONObject()
-        val servers = dns.optJSONArray("servers")
-        if (servers == null || servers.length() == 0) {
-            val s = JSONObject().put("tag", "novax-dns")
-            if (modern) s.put("type", "udp").put("server", "1.1.1.1") else s.put("address", "1.1.1.1")
-            dns.put("servers", JSONArray().put(s))
-        }
-        root.put("dns", dns)
-        if (modern) {
-            val route = root.optJSONObject("route") ?: JSONObject()
-            if (!route.has("default_domain_resolver")) {
-                val first = dns.optJSONArray("servers")?.optJSONObject(0)?.optString("tag").orEmpty()
-                if (first.isNotBlank()) route.put("default_domain_resolver", first)
+        if (dnsEnabled) {
+            // Go on Android has no system resolver, so provide sing-box DNS only when enabled.
+            val dns = root.optJSONObject("dns") ?: JSONObject()
+            val servers = dns.optJSONArray("servers")
+            if (servers == null || servers.length() == 0) {
+                val s = JSONObject().put("tag", "novax-dns")
+                if (modern) s.put("type", "udp").put("server", "1.1.1.1") else s.put("address", "1.1.1.1")
+                dns.put("servers", JSONArray().put(s))
             }
-            root.put("route", route)
+            root.put("dns", dns)
+            if (modern) {
+                val route = root.optJSONObject("route") ?: JSONObject()
+                if (!route.has("default_domain_resolver")) {
+                    val first = dns.optJSONArray("servers")?.optJSONObject(0)?.optString("tag").orEmpty()
+                    if (first.isNotBlank()) route.put("default_domain_resolver", first)
+                }
+                root.put("route", route)
+            }
+        } else {
+            root.remove("dns")
+            root.optJSONObject("route")?.remove("default_domain_resolver")
         }
         return root.toString(2)
     }
 
     /** Starts sing-box with [rawJson] and returns the local mixed port once it accepts connections. */
     @Synchronized
-    fun start(context: Context, rawJson: String): Int {
+    fun start(context: Context, rawJson: String, dnsEnabled: Boolean = true): Int {
         stop()
         val exe = File(context.applicationInfo.nativeLibraryDir, "libsingbox.so")
         check(exe.exists()) { "فایل اجرایی sing-box (libsingbox.so) داخل APK نیست" }
@@ -95,7 +100,7 @@ object SingBoxBridge {
         controllerPort = freePort()
         secret = UUID.randomUUID().toString()
         val config = File(home, "config.json")
-        config.writeText(prepareConfig(rawJson, mixed, controllerPort, secret, usesModernDns(exe)))
+        config.writeText(prepareConfig(rawJson, mixed, controllerPort, secret, usesModernDns(exe), dnsEnabled))
         lastTotal = 0L to 0L
         synchronized(tail) { tail.clear() }
 
