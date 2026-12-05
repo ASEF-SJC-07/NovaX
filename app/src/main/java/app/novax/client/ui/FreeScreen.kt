@@ -175,7 +175,6 @@ fun FreeScreen(onOpenServers: () -> Unit) {
             cleanDialog = true
         }
         Spacer(Modifier.height(8.dp))
-        Spacer(Modifier.height(8.dp))
     }
 
     if (cleanDialog) CleanIpDialog { cleanDialog = false }
