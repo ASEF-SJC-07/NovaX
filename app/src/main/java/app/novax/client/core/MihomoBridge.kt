@@ -57,7 +57,7 @@ object MihomoBridge {
         root["secret"] = key
         if (useLocalGeo && root["geodata-mode"] == null) root["geodata-mode"] = true
 
-        // Keep the profile's own DNS section untouched; NovaX does not inject DNS.
+        // Preserve the imported Mihomo DNS configuration without NovaX injection.
 
         val options = DumperOptions().apply { defaultFlowStyle = DumperOptions.FlowStyle.BLOCK }
         return Yaml(options).dump(root)
