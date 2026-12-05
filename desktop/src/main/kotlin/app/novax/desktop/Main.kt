@@ -107,14 +107,6 @@ private fun DesktopUi(initialFile: String?) {
         }
     }
 
-    fun openDesktopNode(node: DesktopNode) {
-        try {
-            val p = port.toIntOrNull()?.takeIf { it in 1..65534 } ?: 7890
-            val file = DesktopSubscriptionStore.materialize(node, p)
-            openConfig(file)
-            tab = 0
-        } catch (e: Exception) { status = "باز کردن کانفیگ ناموفق بود: ${e.message}" }
-    }
     val runner = remember { CoreRunner() }
 
     fun openConfig(candidate: File) {
@@ -131,6 +123,15 @@ private fun DesktopUi(initialFile: String?) {
     }
     LaunchedEffect(initialFile) {
         if (initialFile != null && !running) File(initialFile).takeIf { it.isFile }?.let { openConfig(it) }
+    }
+
+    fun openDesktopNode(node: DesktopNode) {
+        try {
+            val p = port.toIntOrNull()?.takeIf { it in 1..65534 } ?: 7890
+            val file = DesktopSubscriptionStore.materialize(node, p)
+            openConfig(file)
+            tab = 0
+        } catch (e: Exception) { status = "باز کردن کانفیگ ناموفق بود: ${e.message}" }
     }
 
     val pal = PALETTES[themeIdx]
