@@ -82,6 +82,8 @@ private fun DesktopUi(initialFile: String?) {
     var subUrl by remember { mutableStateOf("") }
     var nodePings by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var nodesPingBusy by remember { mutableStateOf(false) }
+    var themeIdx by remember { mutableStateOf(loadTheme()) }
+    var tab by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     fun chooseSubscription(id: String) {
@@ -131,8 +133,6 @@ private fun DesktopUi(initialFile: String?) {
         if (initialFile != null && !running) File(initialFile).takeIf { it.isFile }?.let { openConfig(it) }
     }
 
-    var themeIdx by remember { mutableStateOf(loadTheme()) }
-    var tab by remember { mutableStateOf(0) }
     val pal = PALETTES[themeIdx]
     MaterialTheme(colorScheme = darkColorScheme(
         primary = pal.primary, secondary = pal.secondary, background = pal.bg, surface = pal.surface,
@@ -1179,24 +1179,26 @@ private object DesktopSubscriptionStore {
 
 private object DesktopIpLookup {
     private val urls = listOf("https://api.myip.com", "https://ipwho.is/", "https://ipapi.co/json/")
-    fun lookup(): String {
-        val results = runCatching {
-            kotlinx.coroutines.runBlocking {
-                coroutineScope {
-                    urls.map { url -> async(Dispatchers.IO) {
-                        runCatching {
-                            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                            c.connectTimeout = 2_000; c.readTimeout = 2_500
-                            val body = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                            val map = org.yaml.snakeyaml.Yaml().load<Any>(body) as? Map<*, *> ?: emptyMap<Any, Any>()
-                            val ip = map["ip"]?.toString().orEmpty()
-                            val country = (map["cc"] ?: map["country_code"])?.toString().orEmpty()
-                            if (ip.isBlank()) null else "$ip" + if (country.isBlank()) "" else " • $country"
-                        }.getOrNull()
-                    }}.awaitAll().firstOrNull { it != null }
-                }
+
+    suspend fun lookup(): String = coroutineScope {
+        val channel = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val jobs = urls.map { url ->
+            kotlinx.coroutines.launch(Dispatchers.IO) {
+                runCatching {
+                    val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 2_000
+                    c.readTimeout = 2_500
+                    val body = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                    val map = org.yaml.snakeyaml.Yaml().load<Any>(body) as? Map<*, *> ?: emptyMap<Any, Any>()
+                    val ip = map["ip"]?.toString().orEmpty()
+                    val country = (map["cc"] ?: map["country_code"])?.toString().orEmpty()
+                    if (ip.isBlank()) null else ip + if (country.isBlank()) "" else " • $country"
+                }.getOrNull()?.let { channel.trySend(it) }
             }
-        }.getOrNull()
-        return results ?: "تشخیص IP ناموفق بود؛ اتصال اینترنت را بررسی کنید."
+        }
+        val result = kotlinx.coroutines.withTimeoutOrNull(2_800) { channel.receive() }
+        jobs.forEach { it.cancel() }
+        channel.close()
+        result ?: "تشخیص IP ناموفق بود؛ اتصال اینترنت را بررسی کنید."
     }
 }
