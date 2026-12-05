@@ -78,7 +78,7 @@ object ConfigBuilder {
         val tags = (0 until outbounds.length()).map { outbounds.getJSONObject(it).optString("tag") }.toSet()
         if ("direct" !in tags) outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject()))
         if ("block" !in tags) outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole").put("settings", JSONObject()))
-        if ("dns-out" !in tags) outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+        if (s.dnsEnabled && "dns-out" !in tags) outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
 
         // ---- DNS ----
         val dnsServers = JSONArray()
@@ -106,8 +106,8 @@ object ConfigBuilder {
 
         // ---- Routing ----
         val rules = JSONArray()
-        if (!forTest) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
-        if (bridge && s.bridgeMode == 0 && s.bridgeDns) rules.put(rule("bridge") { put("inboundTag", arr("dns-internal")) })
+        if (!forTest && s.dnsEnabled) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
+        if (s.dnsEnabled && bridge && s.bridgeMode == 0 && s.bridgeDns) rules.put(rule("bridge") { put("inboundTag", arr("dns-internal")) })
         if (s.bypassLan) {
             rules.put(rule("direct") {
                 put("ip", arr("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"))
@@ -143,9 +143,10 @@ object ConfigBuilder {
         val root = JSONObject()
             .put("log", JSONObject().put("loglevel", s.logLevel.ifBlank { "warning" }))
             .put("stats", JSONObject())
-            .put("dns", dns)
             .put("outbounds", outbounds)
             .put("routing", routing)
+
+        if (s.dnsEnabled) root.put("dns", dns)
 
         if (useBalancer) {
             root.put("observatory", JSONObject()
@@ -209,7 +210,8 @@ object ConfigBuilder {
             .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
             .put("policy", JSONObject().put("levels", JSONObject().put("8", JSONObject()
                 .put("handshake", 4).put("connIdle", 300).put("uplinkOnly", 1).put("downlinkOnly", 1))))
-            .toString()
+        if (s.dnsEnabled) root.put("dns", JSONObject().put("servers", JSONArray().put("1.1.1.1")).put("tag", "dns-internal"))
+        return root.toString()
     }
 
     /** Xray's built-in WireGuard outbound (supports Cloudflare WARP's `reserved` bytes). */
