@@ -217,37 +217,6 @@ object Store {
         return addSub(name, url) to true
     }
 
-    /**
-     * Registers a free Cloudflare WARP device. With [endpoints] of size > 1 every endpoint is tested
-     * through the core and the fastest one is kept (falls back to the first when testing is unavailable).
-     */
-    suspend fun addWarp(endpoints: List<String>): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val first = endpoints.first()
-        val conf = Warp.generate(first)
-        fun profileFor(ep: String) = LinkParser.parseAny(conf.replace("Endpoint = $first", "Endpoint = $ep")).firstOrNull()
-        var best = first
-        if (endpoints.size > 1) {
-            val real = runCatching { CoreBridge.init(appCtx); CoreBridge.hasRealDelay() }.getOrDefault(false)
-            if (real) {
-                val dir = CoreBridge.assetsDir(appCtx)
-                val url = settings.value.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" }
-                val scored = coroutineScope {
-                    endpoints.map { ep ->
-                        async {
-                            val ms = runCatching {
-                                CoreBridge.measureDelay(ConfigBuilder.build(profileFor(ep)!!, settings.value, dir, forTest = true), url)
-                            }.getOrDefault(-1L)
-                            ep to ms
-                        }
-                    }.awaitAll()
-                }
-                scored.filter { it.second > 0 }.minByOrNull { it.second }?.let { best = it.first }
-            }
-        }
-        val parsed = LinkParser.parseAny(conf.replace("Endpoint = $first", "Endpoint = $best")).map { it.copy(name = "WARP • $best") }
-        addProfiles(parsed) to best
-    }
-
     fun discardFreeBatch() {
         freeFound.value = emptyList()
         freeStatus.value = ""
