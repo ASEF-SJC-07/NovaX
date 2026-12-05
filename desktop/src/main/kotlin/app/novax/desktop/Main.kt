@@ -720,7 +720,7 @@ private fun validate(file: File, engine: Engine) {
     }
 }
 
-private class CoreRunner {
+internal class CoreRunner {
     private var process: Process? = null
     private val home = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
     private val proxyBackup = File(home, "windows-proxy-backup.txt")
@@ -921,7 +921,7 @@ private data class DesktopNode(
     val host: String, val port: Int,
 )
 
-private object DesktopSubscriptionStore {
+internal object DesktopSubscriptionStore {
     private val home get() = File(System.getProperty("user.home"), ".novax").apply { mkdirs() }
     private val subscriptionsFile get() = File(home, "subscriptions.txt")
     private fun nodeFile(id: String) = File(File(home, "subscriptions"), "$id.txt")
@@ -1074,6 +1074,11 @@ private object DesktopSubscriptionStore {
         require(host.isNotBlank() && port in 1..65535)
         DesktopNode(java.util.UUID.randomUUID().toString(), name.ifBlank { "$host:$port" }, link, "share", host, port)
     }.getOrNull()
+
+    fun materializeShare(link: String, localPort: Int): File {
+        val node = parseShare(link) ?: error("کانفیگ اشتراک قابل تبدیل نیست")
+        return materialize(node, localPort)
+    }
 
     fun materialize(node: DesktopNode, localPort: Int): File {
         val ext = when (node.kind) { "yaml" -> "yaml"; "conf" -> "conf"; "json" -> "json"; else -> "json" }
