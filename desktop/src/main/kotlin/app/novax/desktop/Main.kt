@@ -805,14 +805,32 @@ private fun singBoxConfigText(file: File, tun: Boolean, port: Int): String {
         "type" to "tun", "tag" to "novax-tun", "address" to listOf("172.19.0.1/30"),
         "auto_route" to true, "strict_route" to true, "stack" to "mixed",
     )
-    val hasLocalProxy = kept.any { inbound ->
+    val localProxy = kept.firstOrNull { inbound ->
         inbound["type"]?.toString()?.lowercase() in setOf("mixed", "http", "socks") &&
             (inbound["listen"] == null || inbound["listen"].toString() in setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"))
     }
-    if (!hasLocalProxy) added += linkedMapOf(
-        "type" to "mixed", "tag" to "novax-ip-in", "listen" to "127.0.0.1", "listen_port" to port,
-    )
+    val ipInboundTag = if (localProxy != null) {
+        localProxy["tag"]?.toString()?.takeIf { it.isNotBlank() }
+    } else {
+        added += linkedMapOf(
+            "type" to "mixed", "tag" to "novax-ip-in", "listen" to "127.0.0.1", "listen_port" to port,
+        )
+        "novax-ip-in"
+    }
     root["inbounds"] = kept + added
+    if (ipInboundTag != null) {
+        val outbounds = (root["outbounds"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        val preferred = (root["route"] as? Map<*, *>)?.get("final")?.toString()?.takeIf { it.isNotBlank() }
+            ?: outbounds.firstOrNull { it["tag"]?.toString()?.lowercase() !in setOf("direct", "block") }?.get("tag")?.toString()
+        if (!preferred.isNullOrBlank()) {
+            val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+                ?: emptyMap()).toMutableMap()
+            val rules = (route["rules"] as? List<*>)?.toMutableList() ?: mutableListOf()
+            rules.add(0, linkedMapOf("inbound" to listOf(ipInboundTag), "outbound" to preferred))
+            route["rules"] = rules
+            root["route"] = route
+        }
+    }
     if (tun) {
         val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()).toMutableMap()
         route.putIfAbsent("auto_detect_interface", true)
