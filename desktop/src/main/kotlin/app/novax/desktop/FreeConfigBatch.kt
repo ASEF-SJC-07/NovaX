@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.ServerSocket
 import java.net.URI
 import java.net.URL
 import java.net.HttpURLConnection
@@ -20,10 +21,6 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 
 internal object FreeConfigBatch {
-    val telegramSources = listOf(
-        "v2ray_configs_pool", "VmessProtocol", "mypremium98", "ConfigsHub", "DailyV2RY",
-        "Free_Nettm", "v2rayngvpn", "FreakConfig", "PrivateVPNs", "V2Ray_Alpha", "proxy_mtm", "AzadNet_Config",
-    ).map { "https://t.me/s/$it" }
     val freeSubs = listOf(
         "ترکیبی ایران (Telegram Collector)" to "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "ایران • میلاد طحانیان" to "https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt",
@@ -64,35 +61,6 @@ internal object FreeConfigBatch {
         return (freeSubs + extra).distinctBy { it.second }
     }
 
-    /** Default WARP endpoints + "warp_endpoints" from free-sources.json. */
-    fun warpEndpointsNow(): List<String> =
-        (listOf("162.159.192.1:2408", "162.159.195.1:2408", "188.114.97.1:2408", "162.159.192.1:500", "188.114.97.1:4500") +
-            (remoteJson()["warp_endpoints"] as? List<*>).orEmpty().map { it.toString() }).distinct()
-
-    @Volatile var tgProxy: String = ""
-
-    fun telegramNow(): List<String> {
-        tgProxy = (remoteJson()["telegram_proxy"]?.toString().orEmpty()).ifBlank { runCatching { File(System.getProperty("user.home"), ".novax/telegram-proxy.txt").readText().trim() }.getOrDefault("") }
-        val names = mutableListOf<String>()
-        var wantsAll = false
-        runCatching {
-            val base = javaClass.getResourceAsStream("/remote.txt")?.readBytes()?.toString(Charsets.UTF_8)?.trim().orEmpty()
-            if (base.startsWith("http")) {
-                val c = java.net.URL(base.replace("free-sources.json", "telegram-channels.txt")).openConnection() as java.net.HttpURLConnection
-                c.connectTimeout = 8_000; c.readTimeout = 10_000
-                c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }.lineSequence()
-                    .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-                    .forEach { if (it.lowercase().replace(Regex("[\\s_-]+"), "") == "alltest") wantsAll = true else names += it }
-            }
-        }
-        // Empty file (or no network) -> built-in default channels.
-        if (names.isEmpty() || wantsAll) names += telegramSources.map { it.substringAfterLast('/') }
-        runCatching {
-            File(System.getProperty("user.home"), ".novax/channels.txt").takeIf { it.isFile }?.readLines()?.forEach { names += it }
-        }
-        return names.map { it.trim().removePrefix("@").removePrefix("https://t.me/s/").removePrefix("https://t.me/").removePrefix("t.me/").substringBefore('/') }
-            .filter { Regex("[A-Za-z][A-Za-z0-9_]{3,31}").matches(it) }.distinct().map { "https://t.me/s/$it" }
-    }
     private val sources = listOf(
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/normal/mix",
         "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/base64/mix",
@@ -105,23 +73,9 @@ internal object FreeConfigBatch {
     )
     private val supported = setOf("vless", "vmess", "trojan", "ss")
     private const val MAX_SOURCE_BYTES = 5_000_000
-    private const val MAX_CANDIDATES = 300
-    private const val TIMEOUT_MS = 2_500
+    private const val MAX_CANDIDATES = 240
 
-    private fun download(url: String): String {
-        if (!url.startsWith("https://t.me/s/")) return downloadOnce(url)
-        val path = url.removePrefix("https://t.me/")
-        val proxy = tgProxy.trim().trimEnd('/')
-        if (proxy.startsWith("http")) runCatching {
-            val b = downloadOnce(proxy + "/?c=" + path.removePrefix("s/"))
-            if (b.contains("tgme_widget")) return b
-        }
-        var last: Exception? = null
-        for (h in listOf("t.me", "telegram.me", "telegram.dog", "tx.me")) {
-            try { val b = downloadOnce("https://$h/$path"); if (b.contains("tgme_widget")) return b } catch (e: Exception) { last = e }
-        }
-        throw last ?: java.io.IOException("empty telegram page")
-    }
+    private fun download(url: String): String = downloadOnce(url)
 
     private fun downloadOnce(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -181,10 +135,6 @@ internal object FreeConfigBatch {
     }
 
     private fun parse(body: String): List<Pair<String, Pair<String, Int>>> {
-        if (body.contains("tgme_widget")) {
-            val plain = body.replace("&amp;", "&").replace("&#33;", "!").replace("&#39;", "'")
-            return tgLink.findAll(plain).map { it.value }.distinct().toList().mapNotNull { l -> endpoint(l)?.let { l to it } }
-        }
         val decoded = decodeSubscription(body)
         val links = decoded.lineSequence().map { it.trim() }
             .filter { it.substringBefore("://").lowercase() in supported && "://" in it }
@@ -221,26 +171,29 @@ internal object FreeConfigBatch {
         val completed = AtomicInteger(0)
         val healthy = AtomicInteger(0)
         val total = candidates.size
-        val semaphore = Semaphore(24)
-        onProgress("تعداد $total کانفیگ پیدا شد؛ آزمایش اتصال TCP شروع شد.")
+        val semaphore = Semaphore(8)
+        val runner = CoreRunner()
+        onProgress("تعداد $total کانفیگ پیدا شد؛ آزمایش واقعی با هسته شروع شد.")
         coroutineScope {
-            candidates.map { (link, endpoint) ->
+            candidates.map { (link, _) ->
                 async {
                     semaphore.withPermit {
-                        val started = System.nanoTime()
+                        var testConfig: File? = null
                         val latency = runCatching {
                             runInterruptible {
-                                Socket().use { it.connect(InetSocketAddress(endpoint.first, endpoint.second), TIMEOUT_MS) }
-                                (System.nanoTime() - started) / 1_000_000
+                                val port = ServerSocket(0).use { it.localPort }.coerceAtMost(65534)
+                                testConfig = DesktopSubscriptionStore.materializeShare(link, port)
+                                runner.probeXray(testConfig!!, port)
                             }
                         }.getOrDefault(-1L)
+                        testConfig?.delete()
                         coroutineContext.ensureActive()
-                        if (latency in 1..TIMEOUT_MS.toLong()) {
+                        if (latency > 0) {
                             healthy.incrementAndGet()
                             onHealthy(link)
                         }
                         val done = completed.incrementAndGet()
-                        onProgress("$done از $total بررسی شد • ${healthy.get()} اتصال TCP پاسخ‌گو")
+                        onProgress(done.toString() + " از " + total + " آزمایش شد • " + healthy.get() + " کانفیگ با درخواست HTTPS پاسخ داد")
                     }
                 }
             }.awaitAll()
