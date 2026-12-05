@@ -2,6 +2,9 @@ package app.novax.client.data
 
 import app.novax.client.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -23,31 +26,41 @@ object IpInfo {
     val real = MutableStateFlow<IpData?>(null)
     val current = MutableStateFlow<IpData?>(null)
 
-    private val APIS = listOf("https://api.myip.com", "https://ipwho.is/", "https://ipapi.co/json/")
+    private val APIS = listOf(
+        "https://api.myip.com",
+        "https://ipwho.is/",
+        "https://ipapi.co/json/",
+    )
 
-    private fun query(proxy: Proxy?): IpData? {
-        for (u in APIS) {
-            try {
-                val c = (if (proxy != null) URL(u).openConnection(proxy) else URL(u).openConnection()) as HttpURLConnection
-                c.connectTimeout = 6_000; c.readTimeout = 8_000
-                c.setRequestProperty("User-Agent", "NovaX/1.0")
-                val j = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
-                val ip = j.optString("ip")
-                if (ip.isNotBlank()) return IpData(ip, j.optString("cc").ifBlank { j.optString("country_code") })
-            } catch (_: Exception) { }
+    private fun queryOne(proxy: Proxy?, endpoint: String): IpData? = runCatching {
+        val c = (if (proxy != null) URL(endpoint).openConnection(proxy) else URL(endpoint).openConnection()) as HttpURLConnection
+        c.connectTimeout = 2_000
+        c.readTimeout = 2_500
+        c.setRequestProperty("User-Agent", "NovaX/1.0")
+        val j = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
+        val ip = j.optString("ip")
+        if (ip.isBlank()) null else IpData(ip, j.optString("cc").ifBlank { j.optString("country_code") })
+    }.getOrNull()
+
+    /** Query providers concurrently; a slow service no longer blocks the others. */
+    private suspend fun queryFast(proxy: Proxy?): IpData? = coroutineScope {
+        val requests = APIS.map { endpoint -> async(Dispatchers.IO) { queryOne(proxy, endpoint) } }
+        try {
+            requests.awaitAll().firstOrNull()
+        } finally {
+            requests.forEach { if (!it.isCompleted) it.cancel() }
         }
-        return null
     }
 
     /** connected=false: direct lookup = the user's real IP. connected=true: lookup through the tunnel. */
     suspend fun refresh(connected: Boolean) = withContext(Dispatchers.IO) {
         if (!connected) {
-            query(null)?.let { real.value = it; current.value = it }
+            queryFast(null)?.let { real.value = it; current.value = it }
             return@withContext
         }
         current.value = null
         val port = CheckProxy.port
-        if (port > 0) current.value = query(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)))
+        if (port > 0) current.value = queryFast(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)))
     }
 }
 
