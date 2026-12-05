@@ -12,7 +12,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URL
@@ -31,13 +30,8 @@ internal object FreeConfigBatch {
         "جهانی • barry-far" to "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
         "تأییدشده • 0xRadikal" to "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs.txt",
     )
-    private val tgLink = Regex("(?:vless|vmess|trojan|ss)://[^\\s<>\"']+")
     val listSources: List<String> get() = sources
 
-    /**
-     * Built-in channels + channels from free-sources.json on GitHub (URL embedded by CI in remote.txt)
-     * + channels the user lists one per line in ~/.novax/channels.txt. No app update is needed.
-     */
     /** free-sources.json from the repo (same file the Android app reads); empty map when offline. */
     private fun remoteJson(): Map<*, *> = runCatching {
         val base = javaClass.getResourceAsStream("/remote.txt")?.readBytes()?.toString(Charsets.UTF_8)?.trim().orEmpty()
@@ -79,8 +73,8 @@ internal object FreeConfigBatch {
 
     private fun downloadOnce(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 2_500
-        connection.readTimeout = 2_500
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 12_000
         connection.setRequestProperty("User-Agent", "NovaX/1.0")
         connection.instanceFollowRedirects = true
         return connection.inputStream.use { input ->
@@ -113,7 +107,7 @@ internal object FreeConfigBatch {
         if (scheme !in supported) return null
         if (scheme == "vmess") {
             val payload = link.substringAfter("://").substringBefore('#')
-            val decoded = String(Base64.getDecoder().decode(payload), Charsets.UTF_8)
+            val decoded = String(Base64.getMimeDecoder().decode(payload.filterNot(Char::isWhitespace)), Charsets.UTF_8)
             val map = org.yaml.snakeyaml.Yaml().load<Any>(decoded) as? Map<*, *> ?: return null
             val host = map["add"]?.toString()?.takeIf { it.isNotBlank() } ?: return null
             val port = map["port"]?.toString()?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
@@ -150,20 +144,34 @@ internal object FreeConfigBatch {
         val sources = from
         val sourceDone = AtomicInteger(0)
         onProgress("آماده‌سازی دریافت از ${sources.size} منبع…")
+        val sourceSemaphore = Semaphore(8)
         val lists = coroutineScope {
             sources.mapIndexed { index, source ->
                 async {
-                    val parsed = runCatching { parse(runInterruptible { download(source) }) }.getOrDefault(emptyList())
-                    coroutineContext.ensureActive()
-                    val done = sourceDone.incrementAndGet()
-                    onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
-                    parsed
+                    sourceSemaphore.withPermit {
+                        val parsed = runCatching { parse(runInterruptible { download(source) }) }.getOrDefault(emptyList())
+                        coroutineContext.ensureActive()
+                        val done = sourceDone.incrementAndGet()
+                        onProgress("دریافت منابع: $done از ${sources.size} • ${parsed.size} کانفیگ از منبع ${index + 1}")
+                        parsed
+                    }
                 }
             }.awaitAll()
         }
+        // Round-robin across providers so the first large feed cannot crowd out every other source.
+        val perSource = lists.map { list -> list.distinctBy { it.first }.shuffled() }
         val unique = LinkedHashMap<String, Pair<String, Int>>()
-        lists.flatten().forEach { (link, endpoint) -> unique.putIfAbsent(link, endpoint) }
-        val candidates = unique.entries.take(MAX_CANDIDATES)
+        var offset = 0
+        while (unique.size < MAX_CANDIDATES && perSource.any { offset < it.size }) {
+            perSource.forEach { list ->
+                if (offset < list.size && unique.size < MAX_CANDIDATES) {
+                    val item = list[offset]
+                    unique.putIfAbsent(item.first, item.second)
+                }
+            }
+            offset++
+        }
+        val candidates = unique.entries.toList()
         if (candidates.isEmpty()) {
             onProgress("کانفیگ قابل‌آزمایشی از منابع دریافت نشد.")
             return@withContext
