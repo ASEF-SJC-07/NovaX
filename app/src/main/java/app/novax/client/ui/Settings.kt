@@ -115,6 +115,7 @@ fun SettingsScreen(onPickApps: () -> Unit) {
                     stringResource(R.string.mux_concurrency), number = true)
             }
             SwitchRow(stringResource(R.string.sniffing), stringResource(R.string.sniffing_desc), st.sniffing) { v -> upd { it.copy(sniffing = v) } }
+            SwitchRow("فعال‌سازی DNS", "در صورت خاموش‌کردن، DNS سفارشی برنامه غیرفعال می‌شود.", st.dnsEnabled) { v -> upd { it.copy(dnsEnabled = v) } }
             Text(stringResource(R.string.remote_dns), color = TextLo, fontSize = 12.sp)
             ChipRow(DNS_PRESETS.map { it.first }, DNS_PRESETS.indexOfFirst { it.second == st.remoteDns }) { i ->
                 upd { it.copy(remoteDns = DNS_PRESETS[i].second) }
