@@ -89,7 +89,6 @@ object ConfigBuilder {
 
         // ---- Routing ----
         val rules = JSONArray()
-        if (!forTest) rules.put(rule("dns-out") { put("inboundTag", arr("tun-in")); put("port", "53") })
         if (s.bypassLan) {
             rules.put(rule("direct") {
                 put("ip", arr("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10"))
