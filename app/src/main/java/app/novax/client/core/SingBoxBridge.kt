@@ -63,20 +63,7 @@ object SingBoxBridge {
         if (!log.has("level")) log.put("level", "warn")
         root.put("log", log)
 
-        // Keep the profile's own DNS section untouched; NovaX does not inject DNS.
-            root.put("dns", dns)
-            if (modern) {
-                val route = root.optJSONObject("route") ?: JSONObject()
-                if (!route.has("default_domain_resolver")) {
-                    val first = dns.optJSONArray("servers")?.optJSONObject(0)?.optString("tag").orEmpty()
-                    if (first.isNotBlank()) route.put("default_domain_resolver", first)
-                }
-                root.put("route", route)
-            }
-        } else {
-            root.remove("dns")
-            root.optJSONObject("route")?.remove("default_domain_resolver")
-        }
+        // Preserve imported sing-box DNS configuration without NovaX injection.
         return root.toString(2)
     }
 
