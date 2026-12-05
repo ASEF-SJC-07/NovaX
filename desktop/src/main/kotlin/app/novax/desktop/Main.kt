@@ -48,9 +48,6 @@ private val PALETTES = listOf(
     DesktopPalette("آمولد", Color(0xFF8B5CF6), Color(0xFF06B6D4), Color(0xFF000000), Color(0xFF0B0B0F)),
 )
 private val themeFile get() = File(System.getProperty("user.home"), ".novax/theme.txt")
-private val dnsEnabledFile get() = File(System.getProperty("user.home"), ".novax/dns-enabled.txt")
-private fun loadDnsEnabled(): Boolean = runCatching { dnsEnabledFile.readText().trim().toBooleanStrict() }.getOrDefault(true)
-private fun saveDnsEnabled(enabled: Boolean) { runCatching { dnsEnabledFile.parentFile.mkdirs(); dnsEnabledFile.writeText(enabled.toString()) } }
 private fun loadTheme(): Int = runCatching { themeFile.readText().trim().toInt() }.getOrDefault(0).coerceIn(0, PALETTES.lastIndex)
 private fun saveTheme(i: Int) { runCatching { themeFile.parentFile.mkdirs(); themeFile.writeText(i.toString()) } }
 
@@ -76,7 +73,6 @@ private fun DesktopUi(initialFile: String?) {
     var port by remember { mutableStateOf("7890") }
     var pingBusy by remember { mutableStateOf(false) }
     var pingStatus by remember { mutableStateOf("") }
-    var ipStatus by remember { mutableStateOf("") }
     var subscriptions by remember { mutableStateOf(DesktopSubscriptionStore.loadSubscriptions()) }
     var selectedSubId by remember { mutableStateOf(DesktopSubscriptionStore.loadSelected(subscriptions)) }
     var subNodes by remember { mutableStateOf(DesktopSubscriptionStore.loadNodes(selectedSubId)) }
@@ -87,7 +83,6 @@ private fun DesktopUi(initialFile: String?) {
     var nodePings by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var nodesPingBusy by remember { mutableStateOf(false) }
     var themeIdx by remember { mutableStateOf(loadTheme()) }
-    var dnsEnabled by remember { mutableStateOf(loadDnsEnabled()) }
     var tab by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -439,13 +434,6 @@ private fun DesktopUi(initialFile: String?) {
             }
             if (tab == 0) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Button(enabled = !running && ipStatus != "در حال بررسی IP…", onClick = {
-                    ipStatus = "در حال بررسی IP…"
-                    scope.launch { ipStatus = withContext(Dispatchers.IO) { DesktopIpLookup.lookup() } }
-                }) { Text("تشخیص IP") }
-                if (ipStatus.isNotBlank()) Text(ipStatus, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Button(enabled = config != null && !running && !pingBusy, onClick = {
                     val selected = config ?: return@Button
                     if (engine == Engine.WIREGUARD) {
@@ -488,7 +476,7 @@ private fun DesktopUi(initialFile: String?) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !running && config != null, onClick = {
                     try {
-                        runner.start(engine, config!!, tun, port.toIntOrNull()?.takeIf { it in 1..65535 } ?: error("پورت نامعتبر است"), dnsEnabled)
+                        runner.start(engine, config!!, tun, port.toIntOrNull()?.takeIf { it in 1..65535 } ?: error("پورت نامعتبر است"))
                         if (systemProxy) runner.enableSystemProxy(port.toIntOrNull() ?: error("پورت نامعتبر است"))
                         running = true
                         status = "هسته فعال است. گزارش اجرا: %USERPROFILE%\\.novax\\core.log"
@@ -506,9 +494,6 @@ private fun DesktopUi(initialFile: String?) {
                 LaunchedEffect(Unit) { upd = withContext(Dispatchers.IO) { Update.latest() } }
                 Text("نسخهٔ فعلی: " + Update.currentVersion, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dnsEnabled, onCheckedChange = { dnsEnabled = it; saveDnsEnabled(it) }, enabled = !running)
-                    Text("فعال‌سازی DNS")
-                }
                 upd?.let { u ->
                     Button(onClick = { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(u.url)) } }) { Text("نسخهٔ جدید " + u.tag + " آماده است — دانلود") }
                 }
@@ -721,7 +706,7 @@ private fun detectEngine(file: File): Engine? = runCatching {
 }.getOrNull()
 
 /** sing-box config: keep the user's file, add a local mixed inbound (and a TUN inbound when asked). */
-private fun singBoxConfigText(file: File, tun: Boolean, port: Int, dnsEnabled: Boolean): String {
+private fun singBoxConfigText(file: File, tun: Boolean, port: Int): String {
     val root = LinkedHashMap(loadJsonMap(file.readText()))
     val existing = (root["inbounds"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
         .map { m -> m.entries.associate { it.key.toString() to it.value } }
@@ -739,12 +724,6 @@ private fun singBoxConfigText(file: File, tun: Boolean, port: Int, dnsEnabled: B
         val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()).toMutableMap()
         route.putIfAbsent("auto_detect_interface", true)
         root["route"] = route
-    }
-    if (!dnsEnabled) {
-        root.remove("dns")
-        val route = ((root["route"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()).toMutableMap()
-        route.remove("default_domain_resolver")
-        if (route.isNotEmpty()) root["route"] = route
     }
     return toJson(root)
 }
@@ -852,7 +831,7 @@ private class CoreRunner {
         }
     }
 
-    fun start(engine: Engine, config: File, tun: Boolean, port: Int, dnsEnabled: Boolean = true) {
+    fun start(engine: Engine, config: File, tun: Boolean, port: Int) {
         check(process?.isAlive != true) { "یک هسته از قبل فعال است" }
         require(!tun || engine == Engine.CLASH || engine == Engine.SINGBOX) { "TUN فقط توسط Mihomo و sing-box پشتیبانی می‌شود" }
         val binary = installBundledCore(engine)
@@ -866,7 +845,6 @@ private class CoreRunner {
             Engine.CLASH -> {
                 @Suppress("UNCHECKED_CAST")
                 val root = Yaml().load<MutableMap<String, Any?>>(mihomoYamlText(config))
-                if (!dnsEnabled) root.remove("dns")
                 if (tun) {
                     @Suppress("UNCHECKED_CAST")
                     val tunConfig = (root["tun"] as? MutableMap<String, Any?>) ?: linkedMapOf<String, Any?>().also { root["tun"] = it }
@@ -878,13 +856,7 @@ private class CoreRunner {
                 }
                 target.writeText(Yaml().dump(root))
             }
-            Engine.XRAY -> if (dnsEnabled) Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING) else {
-                @Suppress("UNCHECKED_CAST")
-                val root = Yaml().load<MutableMap<String, Any?>>(config.readText())
-                    ?: error("ساختار JSON کانفیگ معتبر نیست")
-                root.remove("dns")
-                target.writeText(toJson(root))
-            }
+            Engine.XRAY -> Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             Engine.SINGBOX -> {
                 target.writeText(singBoxConfigText(config, tun, port, dnsEnabled))
                 if (tun) check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
@@ -1268,28 +1240,3 @@ private object DesktopSubscriptionStore {
     }
 }
 
-private object DesktopIpLookup {
-    private val urls = listOf("https://api.myip.com", "https://ipwho.is/", "https://ipapi.co/json/")
-
-    suspend fun lookup(): String = coroutineScope {
-        val channel = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
-        val jobs = urls.map { url ->
-            launch(Dispatchers.IO) {
-                runCatching {
-                    val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                    c.connectTimeout = 2_000
-                    c.readTimeout = 2_500
-                    val body = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                    val map = org.yaml.snakeyaml.Yaml().load<Any>(body) as? Map<*, *> ?: emptyMap<Any, Any>()
-                    val ip = map["ip"]?.toString().orEmpty()
-                    val country = (map["cc"] ?: map["country_code"])?.toString().orEmpty()
-                    if (ip.isBlank()) null else ip + if (country.isBlank()) "" else " • $country"
-                }.getOrNull()?.let { channel.trySend(it) }
-            }
-        }
-        val result = kotlinx.coroutines.withTimeoutOrNull(2_800) { channel.receive() }
-        jobs.forEach { it.cancel() }
-        channel.close()
-        result ?: "تشخیص IP ناموفق بود؛ اتصال اینترنت را بررسی کنید."
-    }
-}
