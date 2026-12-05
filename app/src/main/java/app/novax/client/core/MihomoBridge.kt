@@ -43,7 +43,7 @@ object MihomoBridge {
     } catch (_: Throwable) { false }
 
     @Suppress("UNCHECKED_CAST")
-    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, useLocalGeo: Boolean): String {
+    private fun prepareConfig(raw: String, mixedPort: Int, ctlPort: Int, key: String, useLocalGeo: Boolean, dnsEnabled: Boolean): String {
         val loaded = Yaml(SafeConstructor(LoaderOptions())).load<Any>(raw) as? Map<Any?, Any?>
             ?: throw IllegalArgumentException("فایل YAML معتبر نیست")
         val root = LinkedHashMap<Any?, Any?>(loaded)
@@ -57,13 +57,15 @@ object MihomoBridge {
         root["secret"] = key
         if (useLocalGeo && root["geodata-mode"] == null) root["geodata-mode"] = true
 
-        // Go on Android has no system resolver, so Mihomo must always have its own DNS servers.
-        val dns = LinkedHashMap<Any?, Any?>((root["dns"] as? Map<Any?, Any?>) ?: emptyMap())
-        dns.remove("listen")
-        if (dns["enable"] != true) dns["enable"] = true
-        if ((dns["nameserver"] as? List<*>).isNullOrEmpty()) dns["nameserver"] = listOf("https://1.1.1.1/dns-query", "8.8.8.8")
-        if ((dns["default-nameserver"] as? List<*>).isNullOrEmpty()) dns["default-nameserver"] = listOf("1.1.1.1", "8.8.8.8")
-        root["dns"] = dns
+        if (dnsEnabled) {
+            // Go on Android has no system resolver, so provide Mihomo DNS only when enabled.
+            val dns = LinkedHashMap<Any?, Any?>((root["dns"] as? Map<Any?, Any?>) ?: emptyMap())
+            dns.remove("listen")
+            if (dns["enable"] != true) dns["enable"] = true
+            if ((dns["nameserver"] as? List<*>).isNullOrEmpty()) dns["nameserver"] = listOf("https://1.1.1.1/dns-query", "8.8.8.8")
+            if ((dns["default-nameserver"] as? List<*>).isNullOrEmpty()) dns["default-nameserver"] = listOf("1.1.1.1", "8.8.8.8")
+            root["dns"] = dns
+        } else root.remove("dns")
 
         val options = DumperOptions().apply { defaultFlowStyle = DumperOptions.FlowStyle.BLOCK }
         return Yaml(options).dump(root)
@@ -71,7 +73,7 @@ object MihomoBridge {
 
     /** Starts Mihomo with [rawYaml] and returns the local mixed port once it accepts connections. */
     @Synchronized
-    fun start(context: Context, rawYaml: String, geoDir: File): Int {
+    fun start(context: Context, rawYaml: String, geoDir: File, dnsEnabled: Boolean = true): Int {
         stop()
         val exe = File(context.applicationInfo.nativeLibraryDir, "libmihomo.so")
         check(exe.exists()) { "فایل اجرایی Mihomo (libmihomo.so) داخل APK نیست" }
@@ -92,7 +94,7 @@ object MihomoBridge {
         controllerPort = freePort()
         secret = UUID.randomUUID().toString()
         val config = File(home, "config.yaml")
-        config.writeText(prepareConfig(rawYaml, mixed, controllerPort, secret, useLocalGeo))
+        config.writeText(prepareConfig(rawYaml, mixed, controllerPort, secret, useLocalGeo, dnsEnabled))
         lastTotal = 0L to 0L
         synchronized(tail) { tail.clear() }
 
