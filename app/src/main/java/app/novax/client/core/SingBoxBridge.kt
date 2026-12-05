@@ -63,7 +63,23 @@ object SingBoxBridge {
         if (!log.has("level")) log.put("level", "warn")
         root.put("log", log)
 
-        // Preserve imported sing-box DNS configuration without NovaX injection.
+        // Go on Android has no system resolver, so sing-box needs its own DNS server.
+        val dns = root.optJSONObject("dns") ?: JSONObject()
+        val servers = dns.optJSONArray("servers")
+        if (servers == null || servers.length() == 0) {
+            val s = JSONObject().put("tag", "novax-dns")
+            if (modern) s.put("type", "udp").put("server", "1.1.1.1") else s.put("address", "1.1.1.1")
+            dns.put("servers", JSONArray().put(s))
+        }
+        root.put("dns", dns)
+        if (modern) {
+            val route = root.optJSONObject("route") ?: JSONObject()
+            if (!route.has("default_domain_resolver")) {
+                val first = dns.optJSONArray("servers")?.optJSONObject(0)?.optString("tag").orEmpty()
+                if (first.isNotBlank()) route.put("default_domain_resolver", first)
+            }
+            root.put("route", route)
+        }
         return root.toString(2)
     }
 
