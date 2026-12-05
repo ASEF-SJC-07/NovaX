@@ -1063,6 +1063,15 @@ internal object DesktopSubscriptionStore {
     }
 
     private fun parseNodes(body: String): List<DesktopNode> {
+        val yamlRoot = runCatching { org.yaml.snakeyaml.Yaml().load<Any>(body) as? Map<*, *> }.getOrNull()
+        val isMihomoProfile = yamlRoot != null && (
+            (yamlRoot["proxies"] as? List<*>)?.isNotEmpty() == true ||
+            (yamlRoot["proxy-providers"] as? Map<*, *>)?.isNotEmpty() == true ||
+            (yamlRoot["proxy-groups"] as? List<*>)?.isNotEmpty() == true
+        )
+        if (isMihomoProfile) {
+            return listOf(DesktopNode(java.util.UUID.randomUUID().toString(), "پروفایل کامل Mihomo", body, "yaml", "Mihomo", 0))
+        }
         val links = Regex("(?i)(?:vless|vmess|trojan|ss)://[^\\s<>\\\"']+").findAll(body)
             .map { it.value.trim().trimEnd(',', ';') }.distinct().toList()
         if (links.isNotEmpty()) return links.mapNotNull { parseShare(it) }
