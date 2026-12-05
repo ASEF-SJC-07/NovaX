@@ -34,6 +34,10 @@ import app.novax.client.core.VpnState
 import app.novax.client.core.fmtBytes
 import app.novax.client.core.fmtDuration
 import app.novax.client.data.Store
+import app.novax.client.data.IpDetails
+import app.novax.client.data.IpLookup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -52,6 +56,13 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
 
     val s = state
+    var ipDetails by remember { mutableStateOf<IpDetails?>(null) }
+    var ipLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(s is VpnState.Connected) {
+        ipLoading = true
+        ipDetails = withContext(Dispatchers.IO) { IpLookup.fetch() }
+        ipLoading = false
+    }
     val statusText: String
     val statusColor: Color
     when (s) {
@@ -84,6 +95,22 @@ fun HomeScreen(onToggle: () -> Unit, onOpenServers: () -> Unit) {
             Text(fmtDuration(now - since), color = TextLo, fontSize = 15.sp)
         }
 
+        Spacer(Modifier.height(14.dp))
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("IP عمومی", color = TextLo, fontSize = 12.sp)
+                    Text(
+                        if (ipLoading) "در حال دریافت..." else ipDetails?.ip ?: "در دسترس نیست",
+                        color = TextHi, fontSize = 17.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    if (ipDetails != null) {
+                        Text(ipDetails!!.country, color = TextLo, fontSize = 12.sp)
+                    }
+                }
+                Text(ipDetails?.flag?.ifBlank { "🌐" } ?: "🌐", fontSize = 30.sp)
+            }
+        }
         Spacer(Modifier.height(14.dp))
         UpdateBanner()
         Spacer(Modifier.height(14.dp))
