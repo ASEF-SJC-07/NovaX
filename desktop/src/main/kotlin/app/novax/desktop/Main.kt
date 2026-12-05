@@ -318,160 +318,87 @@ private fun DesktopUi(initialFile: String?) {
                 }
             }
             if (tab == 3) {
-            var warpIdx by remember { mutableStateOf(0) }
-            var warpCustom by remember { mutableStateOf("") }
-            var warpEndpoints by remember { mutableStateOf(listOf("162.159.192.1:2408")) }
-            var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
-            LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) { FreeConfigBatch.warpEndpointsNow() to FreeConfigBatch.subsNow() }
-                    .let { (w, s) -> warpEndpoints = w; subsList = s }
-            }
-            var freeBusy by remember { mutableStateOf(false) }
-            var freeKeepOnCancel by remember { mutableStateOf(false) }
-            var freeCanceling by remember { mutableStateOf(false) }
-            var freeProgress by remember { mutableStateOf("") }
-            val freeStaged = remember { mutableStateListOf<String>() }
-            var freeJob by remember { mutableStateOf<Job?>(null) }
+                var subsList by remember { mutableStateOf(FreeConfigBatch.freeSubs) }
+                LaunchedEffect(Unit) {
+                    subsList = withContext(Dispatchers.IO) { FreeConfigBatch.subsNow() }
+                }
+                var freeBusy by remember { mutableStateOf(false) }
+                var freeKeepOnCancel by remember { mutableStateOf(false) }
+                var freeCanceling by remember { mutableStateOf(false) }
+                var freeProgress by remember { mutableStateOf("") }
+                val freeStaged = remember { mutableStateListOf<String>() }
+                var freeJob by remember { mutableStateOf<Job?>(null) }
 
-            Text("دریافت کانفیگ رایگان", style = MaterialTheme.typography.titleMedium)
-            Text("کانفیگ‌ها ابتدا در یک نوبت موقت جمع‌آوری و با TCP آزمایش می‌شوند؛ فقط پس از پایان یا انتخاب دکمهٔ سبز به کتابخانه اضافه خواهند شد.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !freeBusy, onClick = {
-                    freeStaged.clear()
-                    freeProgress = "آماده‌سازی دریافت…"
-                    freeKeepOnCancel = false
-                    freeCanceling = false
-                    freeBusy = true
-                    freeJob = scope.launch {
-                        try {
-                            FreeConfigBatch.run(
-                                onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
-                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
-                                from = withContext(Dispatchers.IO) { FreeConfigBatch.listSourcesNow() },
-                            )
-                            val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
-                            freeProgress = "پایان دریافت؛ " + saved + " کانفیگ جدید به کتابخانه اضافه شد."
-                            status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
-                            freeStaged.clear()
-                        } catch (cancelled: CancellationException) {
-                            val keep = freeKeepOnCancel
-                            val saved = if (keep) withContext(NonCancellable) { FreeConfigBatch.saveToLibrary(freeStaged.toList()) } else 0
-                            if (!keep) freeStaged.clear()
-                            freeProgress = if (keep) "متوقف شد؛ " + saved + " کانفیگ سالمِ این نوبت اضافه شد." else "این نوبت لغو شد؛ کانفیگ‌های موقت حذف شدند."
-                            if (keep && saved > 0) status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
-                        } catch (e: Exception) {
-                            freeProgress = "خطا در دریافت: " + (e.message ?: "خطای نامشخص")
-                            freeStaged.clear()
-                        } finally {
-                            freeBusy = false
-                            freeJob = null
-                            freeKeepOnCancel = false
-                            freeCanceling = false
+                Text("۱) اسکن کانفیگ‌های رایگان", style = MaterialTheme.typography.titleMedium)
+                Text("از فهرست منابع عمومی کانفیگ می‌گیرد، موارد تکراری را حذف می‌کند و هر مورد را با اجرای واقعی هسته و درخواست HTTPS آزمایش می‌کند.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !freeBusy, onClick = {
+                        freeStaged.clear()
+                        freeProgress = "آماده‌سازی دریافت…"
+                        freeKeepOnCancel = false
+                        freeCanceling = false
+                        freeBusy = true
+                        freeJob = scope.launch {
+                            try {
+                                FreeConfigBatch.run(
+                                    onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
+                                    onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
+                                    from = withContext(Dispatchers.IO) { FreeConfigBatch.listSourcesNow() },
+                                )
+                                val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
+                                freeProgress = "پایان آزمایش؛ " + saved + " کانفیگ جدید ذخیره شد."
+                                status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                                freeStaged.clear()
+                            } catch (cancelled: CancellationException) {
+                                val keep = freeKeepOnCancel
+                                val saved = if (keep) withContext(NonCancellable) { FreeConfigBatch.saveToLibrary(freeStaged.toList()) } else 0
+                                if (!keep) freeStaged.clear()
+                                freeProgress = if (keep) "متوقف شد؛ " + saved + " کانفیگ پاسخ‌گو ذخیره شد." else "اسکن لغو شد؛ نتایج موقت حذف شدند."
+                                if (keep && saved > 0) status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
+                            } catch (e: Exception) {
+                                freeProgress = "خطا در اسکن: " + (e.message ?: "خطای نامشخص")
+                                freeStaged.clear()
+                            } finally {
+                                freeBusy = false
+                                freeJob = null
+                                freeKeepOnCancel = false
+                                freeCanceling = false
+                            }
+                        }
+                    }) { Text(if (freeBusy) "در حال اسکن…" else "شروع اسکن و آزمایش") }
+                    OutlinedButton(
+                        enabled = freeBusy && !freeCanceling,
+                        onClick = { freeCanceling = true; freeKeepOnCancel = false; freeProgress = "در حال لغو…"; freeJob?.cancel() }
+                    ) { Text("لغو و حذف") }
+                    Button(
+                        enabled = freeBusy && !freeCanceling,
+                        onClick = { freeCanceling = true; freeKeepOnCancel = true; freeProgress = "در حال ذخیره موارد پاسخ‌گو…"; freeJob?.cancel() }
+                    ) { Text("توقف و ذخیره (" + freeStaged.size + ")") }
+                }
+                if (freeProgress.isNotBlank() || freeBusy) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(freeProgress, style = MaterialTheme.typography.bodyMedium)
+                            if (freeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("کانفیگ‌های پاسخ‌گو در این نوبت: " + freeStaged.size, style = MaterialTheme.typography.titleSmall)
                         }
                     }
-                }) { Text(if (freeBusy) "در حال دریافت…" else "دریافت و آزمایش رایگان") }
-                Button(
-                    enabled = freeBusy && !freeCanceling,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = { freeCanceling = true; freeKeepOnCancel = false; freeProgress = "در حال لغو و حذف نوبت فعلی…"; freeJob?.cancel() }
-                ) { Text(if (freeCanceling) "در حال لغو…" else "لغو و حذف این نوبت") }
-                Button(
-                    enabled = freeBusy && !freeCanceling,
-                    colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32)),
-                    onClick = { freeCanceling = true; freeKeepOnCancel = true; freeProgress = "در حال لغو؛ کانفیگ‌های سالم فعلی در حال افزودن…"; freeJob?.cancel() }
-                ) { Text(if (freeCanceling) "در حال لغو…" else "لغو و افزودن (" + freeStaged.size + ")") }
-            }
-            if (freeProgress.isNotBlank() || freeBusy) {
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text(freeProgress.ifBlank { "در حال آماده‌سازی دریافت…" }, style = MaterialTheme.typography.bodyMedium)
-                        if (freeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("کانفیگ سالم در نوبت فعلی", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            Text(freeStaged.size.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (freeBusy) Text("نتایج موقت‌اند؛ دکمهٔ قرمز همهٔ این نوبت را دور می‌ریزد و دکمهٔ سبز فقط موارد سالم فعلی را اضافه می‌کند.", style = MaterialTheme.typography.bodySmall)
-                    }
                 }
-            }
 
-            Text("روش‌های رایگان دیگر", style = MaterialTheme.typography.titleMedium)
-            Text("کانال تلگرام شخصی: هر کانال را در یک خط در فایل ‎%USERPROFILE%\\.novax\\channels.txt بنویس. لیست عمومی از گیت‌هاب خودکار به‌روز می‌شود.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !freeBusy, onClick = {
-                    freeStaged.clear(); freeProgress = "آماده‌سازی دریافت از کانال‌های تلگرام…"
-                    freeKeepOnCancel = false; freeCanceling = false; freeBusy = true
-                    freeJob = scope.launch {
-                        try {
-                            FreeConfigBatch.run(
-                                onProgress = { message -> withContext(Dispatchers.Main) { freeProgress = message } },
-                                onHealthy = { link -> withContext(Dispatchers.Main) { if (!freeStaged.contains(link)) freeStaged.add(link) } },
-                                from = withContext(Dispatchers.IO) { FreeConfigBatch.telegramNow() },
-                            )
-                            val saved = FreeConfigBatch.saveToLibrary(freeStaged.toList())
-                            freeProgress = "پایان؛ " + saved + " کانفیگ از تلگرام اضافه شد."
-                            status = "فهرست کانفیگ‌های رایگان: " + FreeConfigBatch.libraryPath()
-                            freeStaged.clear()
-                        } catch (c: CancellationException) {
-                            freeStaged.clear(); freeProgress = "لغو شد."
-                        } catch (e: Exception) { freeProgress = "خطا: " + (e.message ?: "نامشخص"); freeStaged.clear() }
-                        finally { freeBusy = false; freeJob = null }
+                Text("۲) اشتراک‌های رایگان آماده", style = MaterialTheme.typography.titleMedium)
+                Text("با افزودن، اشتراک وارد فهرست اشتراک‌ها می‌شود و همان لحظه دریافت می‌شود. به‌روزرسانی بعدی هم کانفیگ‌های قبلی و انتخاب فعلی را حفظ می‌کند.", style = MaterialTheme.typography.bodySmall)
+                subsList.forEach { (name, url) ->
+                    val existing = subscriptions.firstOrNull { it.url == url }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Button(enabled = subBusyId == null, onClick = {
+                            val (next, sub) = DesktopSubscriptionStore.addSubscription(subscriptions, name, url)
+                            subscriptions = next
+                            chooseSubscription(sub.id)
+                            refreshDesktopSubscription(sub)
+                        }) { Text(if (existing == null) "افزودن و دریافت" else "به‌روزرسانی") }
                     }
-                }) { Text("کانال‌های تلگرام") }
-                var warpBusy by remember { mutableStateOf(false) }
-                Button(enabled = !warpBusy && !running, onClick = {
-                    warpBusy = true; freeProgress = "در حال ساخت اکانت WARP…"
-                    scope.launch {
-                        val r = withContext(Dispatchers.IO) { runCatching { Warp.generate(warpCustom.trim().let { c -> if (c.isEmpty()) warpEndpoints.getOrElse(warpIdx) { warpEndpoints.first() } else if (c.contains(":")) c else "$c:2408" }) } }
-                        r.onSuccess { conf ->
-                            val f = File(System.getProperty("user.home"), ".novax/warp.conf")
-                            f.parentFile.mkdirs(); f.writeText(conf)
-                            openConfig(f); freeProgress = "WARP ساخته شد: " + f.absolutePath + " — به تب اصلی برو و شروع را بزن."
-                        }.onFailure { freeProgress = "ساخت WARP ناموفق: " + (it.message ?: "خطا") }
-                        warpBusy = false
-                    }
-                }) { Text(if (warpBusy) "در حال ساخت…" else "ساخت Cloudflare WARP") }
-            }
-            OutlinedTextField(warpCustom, { warpCustom = it }, label = { Text("آی‌پی دلخواه WARP (مثلاً آی‌پی تمیز کلودفلر؛ خالی = لیست زیر)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("آی‌پی/پورت WARP (از free-sources.json هم به‌روز می‌شود)", style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                warpEndpoints.forEachIndexed { i, ep -> FilterChip(warpIdx == i, { warpIdx = i }, label = { Text(ep) }) }
-            }
-            var cleanBusy by remember { mutableStateOf(false) }
-            var cleanText by remember { mutableStateOf("") }
-            var testIp by remember { mutableStateOf("") }
-            Text("آی‌پی تمیز Cloudflare", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Button(enabled = !cleanBusy, onClick = {
-                    cleanBusy = true; cleanText = "در حال اسکن حدود ۷۰۰ آی‌پی…"
-                    scope.launch {
-                        val r = runCatching { CleanIp.scan { d, t, g -> cleanText = "تست شد: $d از $t • باز: $g" } }
-                        cleanText = r.fold({ list ->
-                            if (list.isEmpty()) "آی‌پی بازی پیدا نشد."
-                            else list.joinToString("\n") { x -> x.ip + "  " + x.pingMs + "ms" + (if (x.verified) "  ✓" else "") }
-                        }, { "خطا: " + (it.message ?: "") })
-                        cleanBusy = false
-                    }
-                }) { Text(if (cleanBusy) "در حال اسکن…" else "اسکن آی‌پی تمیز") }
-                OutlinedTextField(testIp, { testIp = it }, label = { Text("تست یک آی‌پی") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        val x = CleanIp.test(testIp.trim())
-                        cleanText = if (x.pingMs < 0) x.ip + ": بسته" else x.ip + ": " + x.pingMs + "ms" + (if (x.verified) " ✓ " + x.colo else "")
-                    }
-                }) { Text("تست پینگ") }
-            }
-            if (cleanText.isNotEmpty()) Text(cleanText, style = MaterialTheme.typography.bodySmall)
-            Text("اشتراک‌های رایگان آماده (کپی لینک؛ در Mihomo/کلاینت‌های دیگر یا برنامهٔ اندروید استفاده کن)", style = MaterialTheme.typography.bodySmall)
-            subsList.forEach { (name, url) ->
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(name, Modifier.weight(1f))
-                    OutlinedButton(onClick = {
-                        java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null)
-                        freeProgress = "لینک «" + name + "» کپی شد."
-                    }) { Text("کپی لینک") }
                 }
-            }
             }
             if (tab == 0) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
