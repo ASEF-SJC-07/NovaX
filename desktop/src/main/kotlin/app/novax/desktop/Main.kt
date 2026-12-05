@@ -852,7 +852,7 @@ private class CoreRunner {
         }
     }
 
-    fun start(engine: Engine, config: File, tun: Boolean, port: Int) {
+    fun start(engine: Engine, config: File, tun: Boolean, port: Int, dnsEnabled: Boolean = true) {
         check(process?.isAlive != true) { "یک هسته از قبل فعال است" }
         require(!tun || engine == Engine.CLASH || engine == Engine.SINGBOX) { "TUN فقط توسط Mihomo و sing-box پشتیبانی می‌شود" }
         val binary = installBundledCore(engine)
@@ -863,21 +863,30 @@ private class CoreRunner {
             Engine.WIREGUARD -> "config-wireguard.json"
         })
         when (engine) {
-            Engine.CLASH -> if (tun) {
+            Engine.CLASH -> {
                 @Suppress("UNCHECKED_CAST")
                 val root = Yaml().load<MutableMap<String, Any?>>(mihomoYamlText(config))
-                @Suppress("UNCHECKED_CAST")
-                val tunConfig = (root["tun"] as? MutableMap<String, Any?>) ?: linkedMapOf<String, Any?>().also { root["tun"] = it }
-                tunConfig["enable"] = true
-                tunConfig.putIfAbsent("stack", "system")
-                tunConfig.putIfAbsent("auto-route", true)
-                tunConfig.putIfAbsent("strict-route", true)
+                if (!dnsEnabled) root.remove("dns")
+                if (tun) {
+                    @Suppress("UNCHECKED_CAST")
+                    val tunConfig = (root["tun"] as? MutableMap<String, Any?>) ?: linkedMapOf<String, Any?>().also { root["tun"] = it }
+                    tunConfig["enable"] = true
+                    tunConfig.putIfAbsent("stack", "system")
+                    tunConfig.putIfAbsent("auto-route", true)
+                    tunConfig.putIfAbsent("strict-route", true)
+                    check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
+                }
                 target.writeText(Yaml().dump(root))
-                check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
-            } else target.writeText(mihomoYamlText(config))
-            Engine.XRAY -> Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            Engine.XRAY -> if (dnsEnabled) Files.copy(config.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING) else {
+                @Suppress("UNCHECKED_CAST")
+                val root = Yaml().load<MutableMap<String, Any?>>(config.readText())
+                    ?: error("ساختار JSON کانفیگ معتبر نیست")
+                root.remove("dns")
+                target.writeText(jsonEncode(root))
+            }
             Engine.SINGBOX -> {
-                target.writeText(singBoxConfigText(config, tun, port))
+                target.writeText(singBoxConfigText(config, tun, port, dnsEnabled))
                 if (tun) check(isAdministrator()) { "برای TUN برنامه را با Run as administrator اجرا کنید." }
             }
             Engine.WIREGUARD -> target.writeText(wireGuardXrayConfig(config.readText(), port))
